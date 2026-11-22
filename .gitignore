@@ -13,6 +13,7 @@ assets/*
 !assets/targets
 !assets/fonts
 !assets/logo.png
+!assets/nato_symbols.js
 
 backup/
 
@@ -37,3 +38,4 @@ config.local.ini
 theaters_4.37.local.ini
 theaters_4.38.local.ini
 /install_win.sh
+/lib/_version.py

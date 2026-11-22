@@ -9,14 +9,22 @@ SPEC_FILE="$SCRIPT_DIR/html_brief_win.spec"
 DIST_ROOT="$SCRIPT_DIR/pyinstaller_dist"
 APP_NAME="html_brief_win"
 APP_DIR="$DIST_ROOT/$APP_NAME"
-VERSION=""
+BUILD_ARCHIVE=false
+VERSION_ARGS=()
+ARCHIVE_VERSION=""
+BUILD_INFO="$SCRIPT_DIR/build/build-info-windows.json"
 
-while getopts ":v:" opt; do
-  case "$opt" in
-    v) VERSION="$OPTARG" ;;
-    *) echo "Usage: $0 [-v VERSION]" >&2; exit 1 ;;
+for arg in "$@"; do
+  case "$arg" in
+    --archive) BUILD_ARCHIVE=true ;;
+    --nightly) VERSION_ARGS=(--nightly); ARCHIVE_VERSION=nightly ;;
+    -h|--help) echo "Usage: $0 [--nightly] [--archive]"; exit 0 ;;
+    *) echo "Usage: $0 [--nightly] [--archive]" >&2; exit 1 ;;
   esac
 done
+
+VERSION="$(python3 "$SCRIPT_DIR/lib/app_version.py" "${VERSION_ARGS[@]}" --metadata "$BUILD_INFO" --platform windows)"
+ARCHIVE_VERSION="${ARCHIVE_VERSION:-$VERSION}"
 
 cd "$SCRIPT_DIR"
 WINEPREFIX="$WINEPFX" wineconsole pyinstaller.exe --distpath pyinstaller_dist "$SPEC_FILE"
@@ -74,8 +82,11 @@ while IFS= read -r -d '' ini_rel; do
   copy_file "$SCRIPT_DIR/$ini_rel" "$APP_DIR/$(basename "$ini_rel")"
 done < <(git -C "$SCRIPT_DIR" ls-files -z -- 'theaters*.ini')
 
-if [[ -n "$VERSION" ]]; then
-  ARCHIVE_NAME="bms_html_briefing_${VERSION}_windows.tar.gz"
+python3 "$SCRIPT_DIR/lib/app_version.py" --finalize-metadata "$BUILD_INFO"
+copy_file "$BUILD_INFO" "$APP_DIR/build-info.json"
+
+if [[ "$BUILD_ARCHIVE" == true ]]; then
+  ARCHIVE_NAME="bms_html_briefing_${ARCHIVE_VERSION}_windows.tar.gz"
   echo "Creating archive $ARCHIVE_NAME..."
   tar -C "$DIST_ROOT" -czf "$DIST_ROOT/$ARCHIVE_NAME" "$(basename "$APP_DIR")"
 fi

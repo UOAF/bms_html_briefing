@@ -1,0 +1,113 @@
+/* Shared map-control appearance. Tune these variables to restyle every icon. */
+.leaflet-container {
+    --map-control-size: 30px;
+    --map-icon-size: 20px;
+    --map-icon-stroke: 2.4;
+    --map-control-bg: #fff;
+    --map-control-fg: #111;
+    --map-control-hover: #f4f4f4;
+    --map-control-border: #ccc;
+    --map-control-active: #555;
+    --map-control-radius: 4px;
+}
+.map-control-surface {
+    color: var(--map-control-fg);
+    background: var(--map-control-bg);
+    border: 2px solid #0003;
+    border-radius: var(--map-control-radius);
+    box-shadow: 0 1px 5px #0004;
+}
+.leaflet-container .map-icon-button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 var(--map-control-size);
+    width: var(--map-control-size);
+    height: var(--map-control-size);
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    color: var(--map-control-fg);
+    background: var(--map-control-bg);
+    cursor: pointer;
+    text-decoration: none;
+    line-height: 1;
+    box-sizing: border-box;
+}
+.leaflet-container .map-icon-button:hover,
+.leaflet-container .map-icon-button[aria-pressed="true"] { background: var(--map-control-hover); }
+.leaflet-container .map-icon-button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--map-control-active); }
+.leaflet-container .map-icon-button:focus-visible { outline: 2px solid var(--map-control-active); outline-offset: -2px; }
+.leaflet-container .map-icon-button:disabled { opacity: .35; cursor: default; }
+.leaflet-container .map-icon-button[hidden] { display: none; }
+.leaflet-container .map-control-icon {
+    display: block;
+    width: var(--map-icon-size);
+    height: var(--map-icon-size);
+    color: inherit;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--map-icon-stroke);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+.leaflet-container .map-control-icon * { color: inherit; }
+.map-toolbar {
+    position: absolute; top: 10px; left: 54px; right: 10px;
+    z-index: 1000; margin: 0 !important;
+    font: 12px/1.4 system-ui, sans-serif; color: var(--map-control-fg); pointer-events: none;
+}
+.map-toolbar[hidden] { display: none; }
+.map-toolbar-bar { display: flex; max-width: 100%; pointer-events: auto; overflow: hidden; }
+.map-toolbar-strip {
+    display: flex; flex: 1; min-width: 0; overflow-x: auto;
+    scrollbar-width: thin; overscroll-behavior: contain;
+}
+.map-toolbar-group { display: flex; flex: 0 0 auto; align-items: center; }
+.map-toolbar-group + .map-toolbar-group { border-left: 1px solid var(--map-control-border); }
+.map-toolbar-bar > .map-icon-button { border-left: 1px solid var(--map-control-border); height: auto; min-height: var(--map-control-size); }
+.map-unit-marker { background: none; border: 0; }
+.map-unit-marker svg { display: block; width: 32px; height: 32px; }
+.map-unit-tooltip {
+    width: max-content;
+    max-width: min(360px, calc(100vw - 16px));
+    white-space: pre-line;
+    word-break: normal;
+    overflow-wrap: anywhere;
+}
+.map-unit-tooltip::before { display: none; }
+.map-instrument-list { display: flex; flex-direction: column; overflow: hidden; }
+.leaflet-container .map-instrument-list > .map-icon-button:not(:last-child) { border-bottom: 1px solid var(--map-control-border); }
+dialog.map-expanded-dialog {
+    width: calc(100vw - 32px);
+    height: calc(100dvh - 32px);
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: 1px solid var(--map-control-border);
+    background: var(--map-control-bg);
+    overflow: hidden;
+}
+dialog.map-expanded-dialog[open] { display: grid; grid-template-rows: var(--map-control-size) minmax(0, 1fr); }
+dialog.map-expanded-dialog.in-frame { width: 100vw; height: 100dvh; margin: 0; }
+dialog.map-expanded-dialog::backdrop { background: #0009; }
+.map-expanded-header { display: flex; align-items: center; justify-content: space-between; padding-left: 10px; }
+.map-expanded-header span { color: var(--map-control-fg); font: bold 14px sans-serif; }
+.map-expanded-dialog #image-map { width: 100% !important; height: 100% !important; max-height: none; min-height: 0; }
+/* Widen the existing preview iframe in place: reparenting an iframe reloads it. */
+.map-expanded-host-frame {
+    position: fixed !important;
+    top: 16px !important;
+    left: 16px !important;
+    width: calc(100vw - 32px) !important;
+    height: calc(100dvh - 32px) !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    margin: 0 !important;
+    z-index: 10000 !important;
+}
+.map-expanded-backdrop { position: fixed; inset: 0; background: #0009; z-index: 9999; }
+@media print { .map-control-surface { display: none !important; } }

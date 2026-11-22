@@ -905,6 +905,15 @@ def _relevant_source_paths(
 ) -> tuple[Path, ...]:
     paths = repository.support.paths
     candidates: set[Path] = {paths.ct_path, paths.fcd_path}
+    candidates.update(paths.config_paths)
+    if paths.atc_dir is not None:
+        # Include the directory and index so adding/removing an ATC assignment
+        # invalidates geometry-only charts as well as charts with an ATC match.
+        candidates.add(paths.atc_dir)
+        if paths.atc_dir.is_dir():
+            candidates.update(path for path in paths.atc_dir.iterdir() if path.is_file())
+    if paths.theater_data_paths is not None:
+        candidates.add(paths.theater_data_paths.definition_path)
     for optional in (
         paths.camp_object_data_path,
         paths.stations_ils_path,

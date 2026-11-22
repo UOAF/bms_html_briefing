@@ -29,6 +29,7 @@ from fastapi import Request
 from fastapi.responses import Response
 
 from lib.bms_config import BmsConfig
+from lib.app_version import get_app_version, version_tuple
 from lib.server.cam_routes import register_cam_routes
 from lib.server.chart_routes import register_chart_routes
 from lib.server.config_routes import register_config_routes
@@ -65,11 +66,6 @@ APP_SOURCE_URL = "https://github.com/UOAF/bms_html_briefing"
 APP_RELEASE_API_URL = "https://api.github.com/repos/UOAF/bms_html_briefing/releases/latest"
 
 
-def version_pair(version: str) -> tuple[int, int]:
-    major, minor = str(version).strip().lstrip("v").split(".", 1)
-    return int(major), int(minor)
-
-
 def app_version_status() -> Dict[str, Any]:
     data: Dict[str, Any] = {
         "current_version": APP_VERSION,
@@ -80,9 +76,17 @@ def app_version_status() -> Dict[str, Any]:
         request = UrlRequest(APP_RELEASE_API_URL, headers={"Accept": "application/vnd.github+json", "User-Agent": "bms-html-briefing"})
         with urlopen(request, timeout=3) as response:
             release = json.load(response)
-        latest = str(release.get("tag_name", "")).strip().lstrip("v")
+        latest_tag = str(release.get("tag_name", "")).strip()
+        latest = latest_tag.removeprefix("v")
         latest_url = str(release.get("html_url", "")).strip()
-        if latest and latest_url and version_pair(latest) > version_pair(APP_VERSION):
+        latest_version = version_tuple(latest_tag)
+        if (
+            latest_url
+            and not release.get("draft")
+            and not release.get("prerelease")
+            and latest_version.stable
+            and latest_version > version_tuple(APP_VERSION)
+        ):
             data.update({"latest_version": latest, "latest_url": latest_url, "outdated": True})
     except (HTTPError, URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
         logger.debug("App release check failed: %s", exc)
@@ -134,6 +138,7 @@ def build_default_config() -> configparser.ConfigParser:
         "pdf_output_dir": str(KNEEBOARDS_DIR),
         "wine_prefix": "",
         "auto_export_on_change": "False",
+        "auto_refresh_on_change": "False",
         "auto_export_pdf_only": "False",
         "debug_log": "False",
         "map": "local",

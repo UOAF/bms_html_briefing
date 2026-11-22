@@ -8,7 +8,7 @@ OpenChart never reads.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from pathlib import Path
 import re
@@ -40,6 +40,7 @@ class BmsSupportPaths:
     theater_data_paths: TheaterDataPaths | None
     shared_models_dir: Path | None = None
     atc_dir: Path | None = None
+    config_paths: tuple[Path, ...] = ()
 
     @property
     def models_dirs(self) -> tuple[Path, ...]:
@@ -287,6 +288,13 @@ def resolve_support_paths(theater_dir: str | Path) -> BmsSupportPaths:
         if definition_path is None
         else load_theater_definition_directives(definition_path)
     )
+    # Campaign variants can share another theater's database independently
+    # of the model directory selected by 3ddatadir.
+    objects_dir = (
+        _windows_relative_path(base_data_dir, value)
+        if (value := directives.get("objectdir"))
+        else local_objects_dir
+    )
     declared_3d_dir = (
         None
         if not (value := directives.get("3ddatadir"))
@@ -311,23 +319,26 @@ def resolve_support_paths(theater_dir: str | Path) -> BmsSupportPaths:
             return local
         return _casefold_path(base_data_dir, *relative_parts)
 
-    local_atc_dir = _casefold_path(theater_path, "TerrData", "ATC")
-    base_atc_dir = _casefold_path(base_data_dir, "TerrData", "ATC")
-    atc_dir = (
-        local_atc_dir
-        if local_atc_dir.is_dir()
-        else base_atc_dir
-        if base_atc_dir.is_dir()
-        else None
+    def object_file(filename: str) -> Path:
+        path = _casefold_path(objects_dir, filename)
+        return path if path.is_file() else _casefold_path(base_objects_dir, filename)
+
+    # ATC is selected by tacrefdir independently of the object and terrain roots.
+    # Without that directive, a theater's local ATC folder is not active.
+    tacref_dir = (
+        _windows_relative_path(base_data_dir, value)
+        if (value := directives.get("tacrefdir"))
+        else _casefold_path(base_data_dir, "TerrData")
     )
+    config_dir = _casefold_path(base_data_dir.parent, "User", "Config")
 
     paths = BmsSupportPaths(
         theater_dir=theater_path,
-        ct_path=support_file("TerrData", "Objects", "Falcon4_CT.xml"),
-        fcd_path=support_file("TerrData", "Objects", "Falcon4_FCD.xml"),
+        ct_path=object_file("Falcon4_CT.xml"),
+        fcd_path=object_file("Falcon4_FCD.xml"),
         objective_related_dir=(
-            _casefold_path(local_objects_dir, "ObjectiveRelatedData")
-            if _casefold_path(local_objects_dir, "ObjectiveRelatedData").is_dir()
+            _casefold_path(objects_dir, "ObjectiveRelatedData")
+            if _casefold_path(objects_dir, "ObjectiveRelatedData").is_dir()
             else _casefold_path(base_objects_dir, "ObjectiveRelatedData")
         ),
         models_dir=models_dir,
@@ -343,7 +354,12 @@ def resolve_support_paths(theater_dir: str | Path) -> BmsSupportPaths:
             support_file("Campaign", "Stations+Ils.dat")
         ),
         theater_data_paths=resolve_theater_data_paths(theater_path),
-        atc_dir=atc_dir,
+        atc_dir=_casefold_path(tacref_dir, "ATC"),
+        # Compatibility flags in Falcon BMS User.cfg are ignored by the sim.
+        config_paths=tuple(
+            _casefold_path(config_dir, name)
+            for name in ("Falcon BMS.cfg", "Falcon BMS Server.cfg")
+        ),
     )
     _require_files(paths.ct_path, paths.fcd_path)
     _require_dirs(paths.objective_related_dir, paths.models_dir)
@@ -367,8 +383,46 @@ def load_support_data(paths: BmsSupportPaths) -> SupportData:
             if paths.theater_data_paths is None
             else load_theater_data(paths.theater_data_paths)
         ),
-        atc_airbases_by_campaign_id=load_atc_airbases(paths.atc_dir),
+        atc_airbases_by_campaign_id=(
+            load_atc_airbases(paths.atc_dir)
+            if runway_markings_enabled(paths.config_paths)
+            else {}
+        ),
     )
+
+
+def runway_markings_enabled(config_paths: tuple[Path, ...]) -> bool:
+    """Read the effective RUNWAY_MARKING compatibility flag (flag 56)."""
+
+    expression = "none"
+    setting = re.compile(
+        r'^\s*set\s+g_sNonCompatibleChanges\s+"([^"\r\n]*)"', re.IGNORECASE,
+    )
+    for path in config_paths:
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="latin-1").splitlines():
+            match = setting.match(line)
+            if match is None:
+                continue
+            value = match.group(1).strip()
+            # The general config rejects expressions starting with "all".
+            if (
+                path.name.casefold() == "falcon bms.cfg"
+                and value.casefold().startswith("all")
+            ):
+                continue
+            expression = value
+    enabled = False
+    for sign, token in re.findall(r"([+|&-]?)([^+|&-]+)", expression):
+        token = token.strip().casefold()
+        if token == "none":
+            enabled = False
+        elif token == "all":
+            enabled = True
+        elif token in {"runway_marking", "56"}:
+            enabled = sign not in {"-", "&"}
+    return enabled
 
 
 def load_class_table(path: str | Path) -> dict[int, ClassTableEntry]:
@@ -565,11 +619,10 @@ def load_stations_ils(
 
 
 def load_atc_airbase(path: str | Path) -> AtcAirbaseData:
-    """Read one label-oriented ATC file, including surplus runway blocks.
+    """Read all complete runway blocks and report declared-count mismatches.
 
-    The declared count is intentionally not used to truncate the file.  Some
-    stock theaters contain useful blocks beyond that count, so a mismatch is
-    exposed through ``issues`` while every complete block is preserved.
+    The airbase-index loader selects the declared active blocks; this parser
+    retains surplus blocks for file validation.
     """
 
     source_path = Path(path)
@@ -676,7 +729,7 @@ def load_atc_airbase(path: str | Path) -> AtcAirbaseData:
 def load_atc_airbases(
     directory: str | Path | None,
 ) -> dict[int, AtcAirbaseData]:
-    """Load every ATC airbase file, preserving the first duplicate CampID.
+    """Load active Airbase.lst entries in order, keeping the first CampID match.
 
     ATC data is a best-effort supplement (callers fall back to ``None`` per
     airbase), so a malformed or non-conforming file is skipped rather than
@@ -688,18 +741,29 @@ def load_atc_airbases(
     source_dir = Path(directory)
     if not source_dir.is_dir():
         return {}
+    index_path = _casefold_path(source_dir, "Airbase.lst")
+    if not index_path.is_file():
+        return {}
+    lines = [
+        line.strip() for line in index_path.read_text(encoding="latin-1").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    try:
+        count = int(lines[0])
+    except (IndexError, ValueError):
+        return {}
     entries: dict[int, AtcAirbaseData] = {}
-    for path in sorted(
-        source_dir.iterdir(),
-        key=lambda item: item.name.casefold(),
-    ):
-        if not path.is_file() or path.suffix.casefold() != ".dat":
+    for name in lines[1:1 + max(0, count)]:
+        path = _casefold_path(source_dir, f"{name}.dat")
+        if not path.is_file():
             continue
         try:
             entry = load_atc_airbase(path)
         except BmsSupportError:
             continue
-        entries.setdefault(entry.campaign_id, entry)
+        entries.setdefault(entry.campaign_id, replace(
+            entry, runways=entry.runways[:entry.declared_runway_count],
+        ))
     return entries
 
 
