@@ -27,7 +27,8 @@ VERSION="$(python3 "$SCRIPT_DIR/lib/app_version.py" "${VERSION_ARGS[@]}" --metad
 ARCHIVE_VERSION="${ARCHIVE_VERSION:-$VERSION}"
 
 cd "$SCRIPT_DIR"
-WINEPREFIX="$WINEPFX" wineconsole pyinstaller.exe --distpath pyinstaller_dist "$SPEC_FILE"
+WINEPREFIX="$WINEPFX" wine pyinstaller.exe --noconfirm --distpath pyinstaller_dist "$SPEC_FILE" 2>&1 \
+  | tee "$SCRIPT_DIR/build/windows-build.log"
 
 if [[ ! -d "$APP_DIR" ]]; then
   echo "PyInstaller output not found at $APP_DIR" >&2
