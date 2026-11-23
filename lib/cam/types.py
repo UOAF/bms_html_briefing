@@ -271,3 +271,5 @@ class SavedMapUnit(TypedDict):
 class SavedMapUnits(TypedDict):
     owner_team_id: int | None
     items: list[SavedMapUnit]
+    flight_teams: NotRequired[dict[str, int]]
+    team_views: NotRequired[dict[str, SavedMapUnits]]
