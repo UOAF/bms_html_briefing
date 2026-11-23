@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import faulthandler
 import json
 import os
 import time
 import traceback
+from contextlib import redirect_stderr
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -91,18 +93,26 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--pdf", required=True, type=Path)
     parser.add_argument("--result", required=True, type=Path)
     parser.add_argument("--progress", required=True, type=Path)
+    parser.add_argument("--debug-log", type=Path)
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return run_pdf_worker(
-        args.html,
-        args.base_url,
-        args.pdf,
-        args.result,
-        args.progress,
-    )
+    # Windowed PyInstaller builds can have sys.stderr=None even with redirection.
+    with open(args.debug_log or os.devnull, "a", encoding="utf-8", buffering=1) as stderr:
+        with redirect_stderr(stderr):
+            faulthandler.enable(file=stderr, all_threads=True)
+            try:
+                return run_pdf_worker(
+                    args.html,
+                    args.base_url,
+                    args.pdf,
+                    args.result,
+                    args.progress,
+                )
+            finally:
+                faulthandler.disable()
 
 
 if __name__ == "__main__":

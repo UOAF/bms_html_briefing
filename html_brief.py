@@ -116,8 +116,10 @@ def configure_debug_file_logging(cfg: configparser.ConfigParser, *, reset: bool 
         return
 
     debug_path = RUN_DIR / "debug.log"
-    mode = "w" if reset and multiprocessing.current_process().name == "MainProcess" else "a"
-    file_handler = logging.FileHandler(debug_path, mode=mode, encoding="utf-8")
+    if reset and multiprocessing.current_process().name == "MainProcess":
+        debug_path.write_text("", encoding="utf-8")
+    # The PDF worker also appends here; never retain a non-appending writer.
+    file_handler = logging.FileHandler(debug_path, mode="a", encoding="utf-8")
     file_handler._html_brief_debug_file = True
     file_handler.setLevel(logging.DEBUG)
     file_handler.setFormatter(
