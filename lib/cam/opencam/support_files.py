@@ -308,13 +308,16 @@ class SupportData:
 
 
 
-def resolve_support_paths(theater_dir: str | Path) -> BmsSupportPaths:
+def resolve_support_paths(
+    theater_dir: str | Path, *, campaign_dir: Path | None = None,
+    objects_dir: Path | None = None,
+) -> BmsSupportPaths:
     theater_path = Path(theater_dir).expanduser().resolve()
     if not theater_path.is_dir():
         raise BmsSupportError(f"theater directory does not exist: {theater_path}")
 
-    campaign_dir = _casefold_path(theater_path, "Campaign")
-    objects_dir = _casefold_path(theater_path, "TerrData", "Objects")
+    campaign_dir = campaign_dir if campaign_dir is not None else _casefold_path(theater_path, "Campaign")
+    objects_dir = objects_dir if objects_dir is not None else _casefold_path(theater_path, "TerrData", "Objects")
     paths = BmsSupportPaths(
         theater_dir=theater_path,
         campaign_dir=campaign_dir,

@@ -156,6 +156,23 @@ def magnetic_variation_for_steerpoints(base_dir, theater_name, steerpoints):
     return variations
 
 
+def resolve_data_directory_from_theater(
+    base_dir: str | Path | None,
+    theater_name: str | None,
+    key: str,
+) -> Path | None:
+    """Resolve a declared data directory; do not replace a broken declaration."""
+    value, _ = read_tdf_value(base_dir, theater_name, key)
+    if not value or not base_dir:
+        return None
+    resolved = _resolve_case_insensitive(
+        Path(base_dir).expanduser() / "Data", _split_rel_path(value),
+    )
+    if resolved is None or not resolved.is_dir():
+        raise FileNotFoundError(f"{key}: {value}")
+    return resolved.resolve()
+
+
 def resolve_campaign_folder_from_theater(
     base_dir: str | Path | None,
     theater_name: str | None,

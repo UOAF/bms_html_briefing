@@ -1,10 +1,11 @@
-"""Read-only map projection, restricted to the save owner's intelligence.
+"""Read-only map projections, restricted to each viewing team's intelligence.
 
 Category grouping and base-scenario loading follow frag_helper. Stored spotting
 bits and country-to-team mapping follow OpenCAM's UNI and TEA records.
 """
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from .opencam.cam_container import CamContainer
@@ -14,6 +15,8 @@ from .opencam.support_files import SupportData, detect_container_version
 from .opencam.tea_parser import TeamInfo, parse_tea_record
 from .opencam.uni_wrappers import FlightUnit, Unit
 from .types import ParsedCmpData, SavedMapUnit, SavedMapUnits
+
+logger_ui = logging.getLogger("ui_logger")
 
 
 # Broad display categories from frag_helper; unknown classes retain a generic sign.
@@ -40,29 +43,34 @@ def load_map_units(
     campaign_directories: list[Path], warnings: list[str],
 ) -> SavedMapUnits:
     empty: SavedMapUnits = {"owner_team_id": None, "items": []}
+
+    def warn(message: str) -> None:
+        warnings.append(message)
+        logger_ui.warning("%s; Save: %s", message, source_path)
+
     entry = entry_by_extension(container, ".tea")
     if entry is None or support is None:
-        warnings.append("Map units unavailable: missing team or theater support data")
+        warn("Map units unavailable: missing team or theater support data")
         return empty
     version = detect_container_version(container)
     try:
         teams = tuple(record.team for record in parse_tea_record(
             entry, container_version=version).team_records)
-        result = project_map_units(units, (), (), teams, cmp, support)
+        result = project_map_unit_views(units, (), (), teams, cmp, support)
     except Exception as exc:
-        warnings.append(f"Map units unavailable: {exc}")
+        warn(f"Map units unavailable: {exc}")
         return empty
-    if result["owner_team_id"] is None:
-        warnings.append("Map units unavailable: save owner team could not be resolved")
+    if not result.get("team_views"):
+        warn("Map units unavailable: missing flight team data")
         return result
     try:
         objectives = load_objectives(container, source_path, cmp.scenario, campaign_directories)
         delta_entry = entry_by_extension(container, ".obd")
         deltas = parse_obd_records(delta_entry, container_version=version) if delta_entry else ()
-        return project_map_units(units, objectives, deltas, teams, cmp, support)
+        return project_map_unit_views(units, objectives, deltas, teams, cmp, support)
     except Exception as exc:
         # Missing airfield context must not hide the valid mobile unit layer.
-        warnings.append(f"Map airfields unavailable: {exc}")
+        warn(f"Map airfields unavailable: {exc}")
         return result
 
 
@@ -90,10 +98,37 @@ def load_objectives(container: CamContainer, source_path: Path, scenario: str,
     raise ValueError(f"base scenario {filename} not found in save or theater directory")
 
 
+def project_map_unit_views(
+    units: tuple[Unit, ...], objectives: tuple[ObjectiveRecord, ...],
+    deltas: tuple[ObjectiveDeltaRecord, ...], teams: tuple[TeamInfo, ...],
+    cmp: ParsedCmpData, support: SupportData,
+) -> SavedMapUnits:
+    """Keep team views in the loaded summary; select the briefing team at render."""
+    result = project_map_units(units, objectives, deltas, teams, cmp, support)
+    teams_by_id = {team.who: team for team in teams if 0 <= team.who < 8}
+    flight_teams = {}
+    for unit in units:
+        if not isinstance(unit, FlightUnit):
+            continue
+        team = teams_by_id.get(int(unit.get("owner")))
+        if team is not None and team.cteam in teams_by_id:
+            flight_teams[f"{unit.unit_id[0]}:{unit.unit_id[1]}"] = team.cteam
+    if flight_teams:
+        result["flight_teams"] = flight_teams
+        result["team_views"] = {
+            str(team_id): {"owner_team_id": team_id, "items": result["items"]}
+            if team_id == result["owner_team_id"] else project_map_units(
+                units, objectives, deltas, teams, cmp, support, viewpoint_team_id=team_id,
+            ) for team_id in sorted(set(flight_teams.values()))
+        }
+    return result
+
+
 def project_map_units(
     units: tuple[Unit, ...], objectives: tuple[ObjectiveRecord, ...],
     deltas: tuple[ObjectiveDeltaRecord, ...], teams: tuple[TeamInfo, ...],
     cmp: ParsedCmpData, support: SupportData,
+    *, viewpoint_team_id: int | None = None,
 ) -> SavedMapUnits:
     teams_by_id = {team.who: team for team in teams if 0 <= team.who < 8}
 
@@ -103,9 +138,10 @@ def project_map_units(
 
     squadron = next((unit for unit in units
                      if unit.kind == "squadron" and unit.unit_id == cmp.player_squadron_id), None)
-    # The CMP active_team field is not a reliable owner-team index (real saves
-    # contain 8). Only the recorded player squadron establishes this viewpoint.
-    owner_team = coalition(int(squadron.get("owner"))) if squadron else None
+    # CMP active_team is a team count, not the player's team index.
+    owner_team = viewpoint_team_id
+    if owner_team is None and squadron is not None:
+        owner_team = coalition(int(squadron.get("owner")))
     if owner_team not in teams_by_id:
         return {"owner_team_id": None, "items": []}
     owner = teams_by_id[owner_team]
