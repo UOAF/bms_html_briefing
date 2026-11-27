@@ -13,7 +13,9 @@
         let spider = null;
         function representative(cluster) {
             const markers = cluster.getAllChildMarkers();
-            return markers.find((marker) => byMarker.get(marker).unit.category === "airfield") || markers[0];
+            return markers.find((marker) => byMarker.get(marker).unit.category === "airfield")
+                || markers.find((marker) => ["battalion", "task_force"].includes(byMarker.get(marker).unit.category))
+                || markers[0];
         }
         const group = L.markerClusterGroup({
             maxClusterRadius: 20,
@@ -48,9 +50,13 @@
             const entry = byMarker.get(marker);
             if (!entry) return;
             const point = map.latLngToContainerPoint(layer.getLatLng());
-            if (point.x < -32 || point.y < -32 || point.x > map.getSize().x + 32 || point.y > map.getSize().y + 32) return;
+            const end = entry.motionVector ? point.add(entry.motionVector) : point;
+            if (Math.max(point.x, end.x) < -32 || Math.max(point.y, end.y) < -32
+                || Math.min(point.x, end.x) > map.getSize().x + 32
+                || Math.min(point.y, end.y) > map.getSize().y + 32) return;
             drawing.draw(ctx, { kind: "symbol", symbol: entry.symbol, side: entry.unit.side,
-                heading: entry.heading, runways: entry.runways, label: "" }, [point], point);
+                motionVector: entry.motionVector,
+                runways: entry.runways, label: "" }, [point], point);
             if (!clustered) return;
             const count = String(layer.getChildCount());
             ctx.save();
@@ -69,6 +75,7 @@
             ctx.restore();
         }
         return {
+            refreshIcons(markers) { group.refreshClusters(markers); },
             setVisible(visibleEntries) {
                 collapse();
                 const wanted = new Set(visibleEntries.map((entry) => entry.marker));

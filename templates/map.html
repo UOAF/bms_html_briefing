@@ -2255,6 +2255,7 @@ if (!IS_DTC_PAGE && window.BriefingAnnotations && typeof dtcFieldPayload !== "un
     window.briefingMapExpansion = MapExpansion.attach(map, mapInstrumentControl.getContainer());
     window.briefingMapUnits = BriefingMapUnits.create(map, L, {
         data: {{ map_units | default({'owner_team_id': none, 'items': []}) | tojson }},
+        flightPathControls: document.getElementById("mapFlightPathControls"),
         instrumentContainer: mapInstrumentControl.getContainer(),
         scope: JSON.stringify([dtcFieldPayload.popup_scope, THEATER_NAME]),
         threatRingStyle: MAP_STYLE.threatCircle,

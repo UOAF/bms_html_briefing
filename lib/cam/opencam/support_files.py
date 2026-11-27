@@ -57,6 +57,7 @@ class UnitClassEntry:
     name: str
     vehicle_ct_indices: tuple[int, ...]
     move_type: int = -1
+    move_speed: int = -1
 
 
 @dataclass(frozen=True)
@@ -402,6 +403,7 @@ def load_unit_classes(path: str | Path) -> dict[int, UnitClassEntry]:
             name=(node.findtext("Name") or "").strip(),
             vehicle_ct_indices=vehicle_ct_indices,
             move_type=_safe_int(node.findtext("MoveType"), default=-1),
+            move_speed=_safe_int(node.findtext("MoveSpeed"), default=-1),
         )
     return entries
 

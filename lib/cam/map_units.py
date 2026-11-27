@@ -19,6 +19,7 @@ from .opencam.objective_state import merge_objective_deltas
 from .opencam.support_files import SupportData, detect_container_version
 from .opencam.tea_parser import TeamInfo, parse_tea_record
 from .opencam.uni_wrappers import FlightUnit, Unit
+from .flight_speed import flight_campaign_speed_knots
 from .sam_types import ThreatType, load_sam_types
 from .types import ParsedCmpData, SavedMapUnit, SavedMapUnits
 
@@ -218,7 +219,7 @@ def project_map_units(
         }.get(relation, "unknown")
 
     def append(identifier, category, position, country, side, symbol, label, *,
-               heading_deg=None, altitude_ft=None, sam_type=None):
+               heading_deg=None, altitude_ft=None, speed_knots=None, sam_type=None):
         x, y = position
         if x < 0 or y < 0 or (x == 0 and y == 0):
             return
@@ -231,6 +232,8 @@ def project_map_units(
             item["heading_deg"] = heading_deg
         if altitude_ft is not None and math.isfinite(altitude_ft):
             item["altitude_ft"] = altitude_ft
+        if speed_knots is not None:
+            item["speed_knots"] = speed_knots
         if sam_type:
             item["sam_type"] = sam_type.label
             item["threat_radius_m"] = sam_type.radius_feet * 0.3048
@@ -261,6 +264,7 @@ def project_map_units(
         symbol = "generic"
         heading_deg = None
         altitude_ft = None
+        speed_knots = None
         sam_type = None
         label = f"{unit.name_id} {name or unit.kind.replace('_', ' ')}".strip()
         if unit.kind == "battalion":
@@ -276,6 +280,7 @@ def project_map_units(
             if 0 <= direction < 8:
                 heading_deg = direction * 45
             altitude_ft = unit.flight_altitude_ft
+            speed_knots = flight_campaign_speed_knots(unit, cmp.current_time_ms)
             if side == "friend":
                 callsign = unit.callsign_view
                 label = str(callsign["name"]) if callsign else f"Flight {unit.campaign_id}"
@@ -286,7 +291,7 @@ def project_map_units(
             else:
                 label = "Unknown flight"
         append(unit.unit_id, unit.kind, unit.campaign_position, country, side, symbol, label,
-               heading_deg=heading_deg, altitude_ft=altitude_ft, sam_type=sam_type)
+               heading_deg=heading_deg, altitude_ft=altitude_ft, speed_knots=speed_knots, sam_type=sam_type)
 
     for objective in merge_objective_deltas(objectives, deltas, support=support):
         if objective.base.airfield_kind not in {"airbase", "airstrip"}:

@@ -3,17 +3,20 @@
     --map-control-size: 30px;
     --map-icon-size: 20px;
     --map-icon-stroke: 2.4;
-    --map-control-bg: #fff;
-    --map-control-fg: #111;
-    --map-control-hover: #f4f4f4;
-    --map-control-border: #ccc;
-    --map-control-active: #555;
+    --map-control-bg: var(--ui-panel, #0d0d0d);
+    --map-control-fg: var(--ui-text, #d4d4d4);
+    --map-control-hover: var(--ui-hover, #202020);
+    --map-control-selected: var(--ui-selected, #172d45);
+    --map-control-border: var(--ui-separator, #3f3f3f);
+    --map-control-active: var(--ui-accent, #80bfff);
+    --map-control-error: #f87171;
     --map-control-radius: 4px;
 }
+.map-control-surface, dialog.map-expanded-dialog { color-scheme: dark; }
 .map-control-surface {
     color: var(--map-control-fg);
     background: var(--map-control-bg);
-    border: 2px solid #0003;
+    border: 2px solid var(--map-control-border);
     border-radius: var(--map-control-radius);
     box-shadow: 0 1px 5px #0004;
 }
@@ -36,9 +39,11 @@
     line-height: 1;
     box-sizing: border-box;
 }
-.leaflet-container .map-icon-button:hover,
-.leaflet-container .map-icon-button[aria-pressed="true"] { background: var(--map-control-hover); }
-.leaflet-container .map-icon-button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--map-control-active); }
+.leaflet-container .map-icon-button:hover { background: var(--map-control-hover); }
+.leaflet-container .map-icon-button[aria-pressed="true"] {
+    background: var(--map-control-selected);
+    box-shadow: inset 0 0 0 2px var(--map-control-active);
+}
 .leaflet-container .map-icon-button:focus-visible { outline: 2px solid var(--map-control-active); outline-offset: -2px; }
 .leaflet-container .map-icon-button:disabled { opacity: .35; cursor: default; }
 .leaflet-container .map-icon-button[hidden] { display: none; }
@@ -69,6 +74,8 @@
 .map-toolbar-group { display: flex; flex: 0 0 auto; align-items: center; }
 .map-toolbar-group + .map-toolbar-group { border-left: 1px solid var(--map-control-border); }
 .map-toolbar-bar > .map-icon-button { border-left: 1px solid var(--map-control-border); height: auto; min-height: var(--map-control-size); }
+.map-units-control { font: 400 var(--ui-font-size, 14px)/1.4 var(--ui-font, monospace); }
+.map-units-control * { font: inherit; }
 .map-units-control .map-toolbar-bar { overflow: visible; }
 .map-units-control .map-toolbar-strip { flex-wrap: wrap; overflow: visible; }
 .map-dropdown { position: relative; }
@@ -99,6 +106,7 @@
 .map-dropdown > summary:hover,
 .map-dropdown[open] > summary { background: var(--map-control-hover); }
 .map-dropdown > summary:focus-visible { outline: 2px solid var(--map-control-active); outline-offset: -2px; }
+.map-dropdown > summary[aria-disabled="true"] { opacity: .35; cursor: default; }
 .map-dropdown + .map-dropdown { border-left: 1px solid var(--map-control-border); }
 .map-dropdown-panel {
     position: absolute;
@@ -108,6 +116,7 @@
     min-width: 160px;
     width: max-content;
     padding: 4px;
+    box-sizing: border-box;
 }
 .map-dropdown-option {
     display: flex;
@@ -121,6 +130,21 @@
 }
 .map-dropdown-option:hover { background: var(--map-control-hover); }
 .map-dropdown-option input { margin: 0; accent-color: var(--map-control-active); }
+.map-toolbar-checkbox { border-left: 1px solid var(--map-control-border); white-space: nowrap; }
+.map-toolbar-checkbox:has(input:disabled) { opacity: .35; cursor: default; }
+.map-units-control .map-flight-path-controls { width: auto; }
+.map-units-control .map-flight-path-table { width: 280px; border-collapse: separate; border-spacing: 0; font: inherit; }
+.map-units-control .map-flight-path-table * { color: inherit; }
+.map-units-control .map-flight-path-table td { padding: 0; border: 0; background: transparent; }
+.map-units-control .map-flight-path-table label {
+    min-height: var(--map-control-size);
+    padding: 0 8px;
+    gap: 8px;
+    font: inherit;
+    cursor: pointer;
+}
+.map-units-control .map-flight-path-table label:hover { background: var(--map-control-hover); }
+.map-units-control .map-flight-path-table input { margin: 0; accent-color: var(--map-control-active); }
 .map-sam-controls { display: flex; gap: 2px; }
 .map-icon-button[aria-pressed="mixed"] { box-shadow: inset 0 -3px var(--map-control-active); }
 .map-unit-marker { background: none; border: 0; }
@@ -129,6 +153,7 @@
 :is(.briefing-annotation-active, .map-ruler-active) .leaflet-overlay-pane .leaflet-interactive { pointer-events: none; }
 :is(.briefing-annotation-active, .map-ruler-active) .map-unit-tooltip { display: none; }
 .map-unit-marker svg { display: block; width: 32px; height: 32px; }
+.map-unit-marker .map-flight-contact { overflow: visible; pointer-events: none; }
 .map-unit-cluster-count {
     position: absolute;
     right: -4px;
@@ -156,6 +181,8 @@
 .map-unit-tooltip::before { display: none; }
 .map-instrument-list { display: flex; flex-direction: column; overflow: hidden; }
 .leaflet-container .map-instrument-list > .map-icon-button:not(:last-child) { border-bottom: 1px solid var(--map-control-border); }
+.leaflet-container .leaflet-control-attribution { color: var(--map-control-fg); background: var(--map-control-bg); }
+.leaflet-container .leaflet-control-attribution a { color: var(--map-control-active); }
 dialog.map-expanded-dialog {
     width: calc(100vw - 32px);
     height: calc(100dvh - 32px);

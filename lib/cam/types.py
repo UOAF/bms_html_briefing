@@ -275,6 +275,7 @@ class SavedMapUnit(TypedDict):
     team: str
     heading_deg: NotRequired[int]
     altitude_ft: NotRequired[float]
+    speed_knots: NotRequired[int]
     sam_type: NotRequired[str]
     threat_radius_m: NotRequired[float]
     runways: NotRequired[list[SavedMapRunway]]

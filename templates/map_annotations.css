@@ -14,7 +14,7 @@
 }
 .leaflet-container .briefing-annotation-control .annotation-swatch {
     flex-basis: 18px; width: 18px; height: 18px; border-radius: 50%;
-    box-shadow: 0 0 0 1px #0004;
+    box-shadow: 0 0 0 1px var(--map-control-border);
 }
 .leaflet-container .briefing-annotation-control .annotation-swatch[aria-pressed="true"] {
     box-shadow: 0 0 0 2px var(--map-control-bg), 0 0 0 3px var(--map-control-active);
@@ -47,7 +47,7 @@
 .annotation-palette-row + .annotation-palette-row { border-top: 1px solid var(--map-control-border); margin-top: 5px; padding-top: 5px; }
 .annotation-palette-row svg { width: 24px; height: 24px; }
 .briefing-annotation-control [hidden] { display: none; }
-.briefing-annotation-status { color: #a12626; background: var(--map-control-bg); width: max-content; padding: 2px 4px; }
+.briefing-annotation-status { color: var(--map-control-error); background: var(--map-control-bg); width: max-content; padding: 2px 4px; }
 .briefing-annotation-status:empty { display: none; }
 .briefing-annotation-canvas, .briefing-annotation-laser { position: absolute; pointer-events: none; }
 .briefing-annotation-adding { cursor: crosshair !important; }

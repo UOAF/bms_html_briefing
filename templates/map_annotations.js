@@ -135,10 +135,10 @@
             }
             render();
         }
-        function cancel(nextMode = null) {
+        function cancel() {
             abortGesture();
             clearLaser();
-            mode = nextMode;
+            mode = null;
             draft = null;
             hover = null;
             selected = null;
@@ -153,7 +153,7 @@
                 touchZoom: map.touchZoom.enabled(), boxZoom: map.boxZoom.enabled(),
             };
             active = !!value;
-            cancel(opening ? "pan" : null);
+            cancel();
             container.classList.toggle("briefing-annotation-active", active);
             if (active) {
                 map.closePopup();
@@ -654,9 +654,9 @@
         function pointerdown(event) {
             if (!active || gesture || isControl(event) || mode === "pan") return;
             const position = eventPixel(event), coord = eventCoord(event);
-            const pan = event.button === 1 || (event.button === 0 && spacePan);
-            if (!pan && (event.button !== 0 || (mode !== "laser" && !inBounds(coord)))) return;
             const feature = !mode ? pick(position) : null;
+            const pan = event.button === 1 || (event.button === 0 && (spacePan || (!mode && !feature)));
+            if (!pan && (event.button !== 0 || (mode !== "laser" && !inBounds(coord)))) return;
             const draw = ["laser", "pen", "marker", "arrow", "circle", "rectangle", "line"].includes(mode)
                 || (mode === "symbol" && PAIRED_SYMBOLS.includes(symbol));
             if (!pan && !feature && mode !== "erase" && !draw) return;
@@ -754,32 +754,39 @@
         function blockMapDrag(event) {
             if (active && mode !== "pan" && !isControl(event)) event.stopPropagation();
         }
+        function finishTool() {
+            if (!draft && !selected && !gesture && (!mode || mode === "pan")) return false;
+            finishEditing();
+            suppressClickUntil = performance.now() + 350;
+            return true;
+        }
         function contextmenu(event) {
             if (!active || event.target.closest?.(".leaflet-control")) return;
             event.preventDefault();
             event.stopPropagation();
-            if (draft || selected || gesture || (mode && mode !== "pan")) {
-                finishEditing();
-                suppressClickUntil = performance.now() + 350;
-            }
+            finishTool();
         }
         function keydown(event) {
-            if (!active) return;
+            if (!active || event.defaultPrevented || event.isComposing) return;
+            const dialog = event.target.closest?.("dialog[open]");
+            if (dialog && !dialog.contains(container)) return;
             const input = event.target.closest?.("input, textarea, select, [contenteditable]");
+            if (input && !root.contains(input)) return;
+            if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                if (!event.repeat && !finishTool()) setActive(false);
+                return;
+            }
             if (input) {
-                if (event.key === "Escape" && root.contains(input)) { event.preventDefault(); cancel(); input.blur(); }
                 if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && input === labelInput) {
                     event.preventDefault(); finishEditing(); input.blur();
                 }
                 return;
             }
             if (event.code === "Space") { spacePan = true; event.preventDefault(); }
-            if (dragging && event.key !== "Escape") return;
-            if (event.key === "Escape") {
-                event.preventDefault();
-                if (mode || selected) cancel();
-                else setActive(false);
-            } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+            if (dragging) return;
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
                 event.preventDefault();
                 history(event.shiftKey);
             } else if (event.key === "Delete" || event.key === "Backspace") {

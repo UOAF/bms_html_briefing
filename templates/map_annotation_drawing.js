@@ -51,17 +51,11 @@
         symbol.rendered.canvasDraw(ctx, symbol.rendered.drawInstructions);
         ctx.restore();
     }
-    const RADAR_TRACK = { width: 1.8, trailDash: [1, 6], trailScale: 0.75 };
-    function flightVector(heading) {
-        if (!Number.isFinite(heading)) return null;
-        const angle = heading * Math.PI / 180;
-        // The save has no current speed; this fixed-length vector shows direction only.
-        return { x: Math.sin(angle) * 14, y: -Math.cos(angle) * 14 };
-    }
+    const RADAR_STROKE_WIDTH = 1.8;
     function radarTrackPaths(vector) {
         return {
-            solid: "M-5-5H5V5H-5Z" + (vector ? `M0 0L${vector.x} ${vector.y}` : ""),
-            trail: vector ? `M0 0L${-vector.x * RADAR_TRACK.trailScale} ${-vector.y * RADAR_TRACK.trailScale}` : "",
+            target: "M-5-5H5V5H-5Z",
+            vector: vector && Math.hypot(vector.x, vector.y) > 0 ? `M0 0L${vector.x} ${vector.y}` : "",
         };
     }
     function airfieldPath(runways) {
@@ -69,7 +63,7 @@
             `M${start[0]} ${start[1]}L${end[0]} ${end[1]}`).join("")
             : "M-7 10L4-10M-3 10L8-10M-10-1L10 5";
     }
-    function symbolIcon(symbol, side, threatRingStyle, heading, runways) {
+    function symbolIcon(symbol, side, threatRingStyle, motionVector, runways) {
         const tactical = tacticalSymbol(symbol, side);
         if (tactical) return tactical.svg;
         if (symbol === "ab") {
@@ -82,9 +76,9 @@
         }
         const color = SIDES[side];
         if (symbol === "flight" || symbol === "trk") {
-            const paths = radarTrackPaths(flightVector(symbol === "trk" ? 45 : heading));
-            return `<svg viewBox="-16 -16 32 32" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="${color}" stroke-width="${RADAR_TRACK.width}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths.solid}"/>`
-                + (paths.trail ? `<path d="${paths.trail}" stroke-dasharray="${RADAR_TRACK.trailDash.join(" ")}"/>` : "") + "</svg>";
+            const paths = radarTrackPaths(symbol === "trk" ? { x: 10, y: -10 } : motionVector);
+            return `<svg${symbol === "flight" ? ' class="map-flight-contact"' : ""} viewBox="-16 -16 32 32" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="${color}" stroke-width="${RADAR_STROKE_WIDTH}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths.target}"/>`
+                + (paths.vector ? `<path class="map-flight-vector" d="${paths.vector}"/>` : "") + "</svg>";
         }
         const control = {
             IP: '<text y="4" text-anchor="middle" fill="currentColor" stroke="none">IP</text>',
@@ -160,15 +154,12 @@
         if (tactical) {
             drawTactical(ctx, tactical);
         } else if (f.symbol === "flight" || f.symbol === "trk") {
-            const vector = f.symbol === "flight" ? flightVector(f.heading)
+            const vector = f.symbol === "flight" ? f.motionVector
                 : { x: p[1].x - a.x, y: p[1].y - a.y };
             const paths = radarTrackPaths(vector);
-            ctx.lineWidth = RADAR_TRACK.width;
-            ctx.stroke(new Path2D(paths.solid));
-            if (paths.trail) {
-                ctx.setLineDash(RADAR_TRACK.trailDash);
-                ctx.stroke(new Path2D(paths.trail));
-            }
+            ctx.lineWidth = RADAR_STROKE_WIDTH;
+            ctx.stroke(new Path2D(paths.target));
+            if (paths.vector) ctx.stroke(new Path2D(paths.vector));
         } else if (["IP", "CP"].includes(f.symbol)) {
             const pin = new Path2D("M0 0L-9-15A11 11 0 1 1 9-15Z");
             ctx.fill(pin);

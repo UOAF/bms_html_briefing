@@ -169,6 +169,15 @@ class Unit:
         return int(self.get("name_id"))
 
     @property
+    def current_wp(self) -> int:
+        """Stored route-progress value; not an inferred in-flight status."""
+        return int(self.get("current_wp"))
+
+    @property
+    def tactic_code(self) -> int:
+        return int(self.get("tactic"))
+
+    @property
     def unit_flags_raw(self) -> int:
         return self.record.unit_flags
 

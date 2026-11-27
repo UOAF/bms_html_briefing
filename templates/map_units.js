@@ -1,19 +1,21 @@
 /* Saved campaign units are read-only. Visibility is filtered before serialization. */
 (function (global) {
     "use strict";
-    const CATEGORY_GROUPS = [
-        ["Units", [["battalion", "Battalions"], ["task_force", "Task forces"], ["flight", "Flights"]]],
-        ["Objectives", [["airfield", "Airfields"]]],
-    ];
-    const CATEGORIES = CATEGORY_GROUPS.flatMap(([, categories]) => categories);
+    const UNIT_CATEGORIES = [["battalion", "Battalions"], ["task_force", "Task forces"], ["flight", "Flights"]];
+    const CATEGORIES = [...UNIT_CATEGORIES, ["airfield", "Airfields"]];
     const SIDES = [["friend", "Friendly"], ["hostile", "Hostile"],
         ["neutral", "Neutral"], ["unknown", "Unknown"]];
+    const FLIGHT_VECTOR_SECONDS = 30;
 
     function create(map, L, options) {
         const data = options.data;
         const available = Number.isInteger(data?.owner_team_id);
+        const flightPaths = options.flightPathControls;
         const drawing = global.BriefingAnnotationDrawing;
-        const filters = Object.fromEntries([...CATEGORIES, ...SIDES].map(([key]) => [key, true]));
+        const filters = Object.fromEntries([
+            ...CATEGORIES.map(([key]) => [key, false]),
+            ...SIDES.map(([key]) => [key, true]),
+        ]);
         function projectRunways(unit) {
             const segments = (unit.runways || []).map((runway) => [runway.start, runway.end].map((offset) => {
                 const position = unit.position.map((value, i) => value + offset[i]);
@@ -59,32 +61,50 @@
             const latlng = L.latLng(options.toMap(unit.position));
             const symbol = unit.category === "task_force" ? "task_force" : unit.symbol;
             const runways = unit.category === "airfield" ? projectRunways(unit) : undefined;
-            let heading;
-            if (unit.symbol === "flight" && Number.isFinite(unit.heading_deg)) {
+            let motionAtZoomZero, motionVector;
+            if (unit.symbol === "flight" && Number.isFinite(unit.heading_deg)
+                && Number.isFinite(unit.speed_knots) && unit.speed_knots > 0) {
                 const angle = unit.heading_deg * Math.PI / 180;
-                // Project the campaign-grid direction so web and local maps agree.
-                const ahead = options.toMap([unit.position[0] + Math.sin(angle), unit.position[1] + Math.cos(angle)]);
-                const delta = map.project(ahead, 0).subtract(map.project(latlng, 0));
-                if (Math.hypot(delta.x, delta.y) > 0) heading = Math.atan2(delta.x, -delta.y) * 180 / Math.PI;
+                // Project estimated travel in campaign coordinates for both map types.
+                const distanceKm = unit.speed_knots * 1.852 * FLIGHT_VECTOR_SECONDS / 3600;
+                const ahead = options.toMap([unit.position[0] + Math.sin(angle) * distanceKm,
+                    unit.position[1] + Math.cos(angle) * distanceKm]);
+                motionAtZoomZero = map.project(ahead, 0).subtract(map.project(latlng, 0));
+                motionVector = motionAtZoomZero.multiplyBy(map.getZoomScale(map.getZoom(), 0));
             }
             const tooltip = document.createElement("span");
             const runwayLabels = (unit.runways || []).map((runway) => runway.designators.join("/")).filter(Boolean);
             const flightInfo = unit.category === "flight" ? [
                 Number.isFinite(unit.altitude_ft) ? `ALT ${Math.round(unit.altitude_ft)} ft MSL` : "",
+                Number.isFinite(unit.speed_knots) ? `SPD ${Math.trunc(unit.speed_knots)} kt` : "",
                 Number.isFinite(unit.heading_deg) ? `TRK ${String(unit.heading_deg).padStart(3, "0")}° grid` : "",
-            ].filter(Boolean).join(" · ") : "";
+            ].filter(Boolean).join("\n") : "";
             tooltip.textContent = [unit.label, unit.team, flightInfo, runwayLabels.length ? `RWY ${runwayLabels.join(" · ")}` : ""]
                 .filter(Boolean).join("\n");
             const marker = L.marker(latlng, { keyboard: true,
                 icon: L.divIcon({ className: "map-unit-marker",
-                    html: drawing.symbolIcon(symbol, unit.side, undefined, heading, runways), iconSize: [32, 32], iconAnchor: [16, 16] }),
+                    html: drawing.symbolIcon(symbol, unit.side, undefined, motionVector, runways),
+                    iconSize: [32, 32], iconAnchor: [16, 16] }),
             }).bindTooltip(tooltip, { className: "map-unit-tooltip", direction: "top", offset: [0, -14], opacity: 1 });
             marker.on("add", () => marker.getElement().setAttribute("aria-label", tooltip.textContent));
-            return { unit, latlng, marker, symbol, heading, runways };
+            return { unit, latlng, marker, symbol, runways, motionAtZoomZero, motionVector };
         }).filter(({ latlng }) => Number.isFinite(latlng.lat) && Number.isFinite(latlng.lng));
         const clusters = global.BriefingMapUnitClusters.create(map, L, {
             entries, drawing,
         });
+        const flightsWithVectors = entries.filter((entry) => entry.motionAtZoomZero);
+        function updateFlightVectors() {
+            const scale = map.getZoomScale(map.getZoom(), 0);
+            for (const entry of flightsWithVectors) {
+                entry.motionVector = entry.motionAtZoomZero.multiplyBy(scale);
+                const icon = entry.marker.options.icon;
+                icon.options.html = drawing.symbolIcon(entry.symbol, entry.unit.side, undefined,
+                    entry.motionVector, entry.runways);
+                entry.marker.setIcon(icon);
+            }
+            clusters.refreshIcons(flightsWithVectors.map((entry) => entry.marker));
+        }
+        map.on("zoomend", updateFlightVectors);
         const threats = global.BriefingMapUnitThreats.create(map, L, {
             entries, isVisible: visible, toRadius: options.toRadius, style: options.threatRingStyle,
             getMode: options.getThreatRingMode, canToggle: options.canInspect, onChange: options.onChange,
@@ -103,34 +123,46 @@
         const dropdowns = [];
         const launcher = global.MapControls.button("Units", "units", () => setOpen(root.hidden));
         launcher.id = "mapUnitsButton";
-        launcher.disabled = !available;
+        launcher.disabled = !available && !flightPaths;
         launcher.setAttribute("aria-controls", root.id);
         launcher.setAttribute("aria-expanded", "false");
         options.instrumentContainer.append(launcher);
         const categories = L.DomUtil.create("div", "map-toolbar-group", strip);
-        for (const [title, group] of CATEGORY_GROUPS) {
-            const dropdown = L.DomUtil.create("details", "map-dropdown", categories);
-            const summary = L.DomUtil.create("summary", "", dropdown);
-            summary.textContent = title;
-            summary.addEventListener("click", () => closeDropdowns(dropdown));
-            const panel = L.DomUtil.create("div", "map-dropdown-panel map-control-surface", dropdown);
-            panel.setAttribute("role", "group");
-            panel.setAttribute("aria-label", title);
-            for (const [key, label] of group) {
-                const row = L.DomUtil.create("label", "map-dropdown-option", panel);
-                const checkbox = L.DomUtil.create("input", "", row);
-                checkbox.type = "checkbox";
-                checkbox.dataset.unitFilter = key;
-                checkbox.addEventListener("change", () => {
-                    filters[key] = checkbox.checked;
-                    render();
-                    options.onChange?.();
-                });
-                row.append(document.createTextNode(label));
-                checkboxes[key] = checkbox;
-            }
-            dropdowns.push(dropdown);
+        const unitDropdown = L.DomUtil.create("details", "map-dropdown", categories);
+        const unitSummary = L.DomUtil.create("summary", "", unitDropdown);
+        unitSummary.textContent = "Units";
+        unitSummary.setAttribute("aria-disabled", String(!available));
+        const unitPanel = L.DomUtil.create("div", "map-dropdown-panel map-control-surface", unitDropdown);
+        unitPanel.setAttribute("role", "group");
+        unitPanel.setAttribute("aria-label", "Units");
+        for (const [key, label] of UNIT_CATEGORIES) addCheckbox(unitPanel, key, label);
+        dropdowns.push(unitDropdown);
+        addCheckbox(categories, "airfield", "Airfields").classList.add("map-toolbar-checkbox");
+
+        const flightPathSlot = flightPaths ? document.createComment("Flight path controls") : null;
+        const flightPathRow = flightPaths?.closest(".map-flight-path-controls-row");
+        const flightPathPanel = flightPaths?.querySelector(".map-flight-path-table");
+        if (flightPaths) {
+            flightPaths.before(flightPathSlot);
+            if (flightPathRow) flightPathRow.hidden = true;
+            const pathGroup = L.DomUtil.create("div", "map-toolbar-group", strip);
+            pathGroup.append(flightPaths);
+            flightPaths.classList.remove("interface-disclosure");
+            flightPaths.classList.add("map-dropdown");
+            flightPaths.open = false;
+            flightPathPanel.classList.add("map-dropdown-panel", "map-control-surface");
+            dropdowns.push(flightPaths);
         }
+        const samGroup = L.DomUtil.create("div", "map-toolbar-group", strip);
+        const samDropdown = L.DomUtil.create("details", "map-dropdown", samGroup);
+        const samSummary = L.DomUtil.create("summary", "", samDropdown);
+        samSummary.textContent = "SAM circles";
+        samSummary.setAttribute("aria-disabled", String(!available));
+        const samPanel = L.DomUtil.create("div", "map-dropdown-panel map-control-surface map-sam-controls", samDropdown);
+        samPanel.setAttribute("role", "group");
+        samPanel.setAttribute("aria-label", "SAM circles");
+        threats.addButtons(samPanel, SIDES);
+        dropdowns.push(samDropdown);
         const sides = L.DomUtil.create("div", "map-toolbar-group", strip);
         for (const [key, title] of SIDES) {
             const button = global.MapControls.button(title, key, () => {
@@ -140,19 +172,15 @@
             });
             button.dataset.unitFilter = key;
             button.style.color = drawing.SIDES[key];
+            button.disabled = !available;
             buttons[key] = button;
             sides.append(button);
         }
-        const samGroup = L.DomUtil.create("div", "map-toolbar-group", strip);
-        const samDropdown = L.DomUtil.create("details", "map-dropdown", samGroup);
-        const samSummary = L.DomUtil.create("summary", "", samDropdown);
-        samSummary.textContent = "SAM circles";
-        samSummary.addEventListener("click", () => closeDropdowns(samDropdown));
-        const samPanel = L.DomUtil.create("div", "map-dropdown-panel map-control-surface map-sam-controls", samDropdown);
-        samPanel.setAttribute("role", "group");
-        samPanel.setAttribute("aria-label", "SAM circles");
-        threats.addButtons(samPanel, SIDES);
-        dropdowns.push(samDropdown);
+        for (const dropdown of dropdowns) {
+            dropdown.querySelector("summary").addEventListener("click", summaryClick);
+            dropdown.addEventListener("toggle", positionDropdowns);
+        }
+        map.on("resize", positionDropdowns);
         bar.append(global.MapControls.button("Close", "close", () => setOpen(false)));
         L.DomEvent.disableClickPropagation(root);
         L.DomEvent.disableScrollPropagation(root);
@@ -161,8 +189,38 @@
         // Absolute positioning is shared with the drawing toolbar.
         map.getContainer().append(root);
 
+        function addCheckbox(parent, key, label) {
+            const row = L.DomUtil.create("label", "map-dropdown-option", parent);
+            const checkbox = L.DomUtil.create("input", "", row);
+            checkbox.type = "checkbox";
+            checkbox.disabled = !available;
+            checkbox.dataset.unitFilter = key;
+            checkbox.addEventListener("change", () => {
+                filters[key] = checkbox.checked;
+                render();
+                options.onChange?.();
+            });
+            row.append(document.createTextNode(label));
+            checkboxes[key] = checkbox;
+            return row;
+        }
+        function summaryClick(event) {
+            if (event.currentTarget.getAttribute("aria-disabled") === "true") event.preventDefault();
+            else closeDropdowns(event.currentTarget.parentElement);
+        }
+        function positionDropdowns() {
+            if (root.hidden) return;
+            const bounds = map.getContainer().getBoundingClientRect();
+            for (const dropdown of dropdowns.filter((item) => item.open)) {
+                const panel = dropdown.querySelector(".map-dropdown-panel");
+                panel.style.left = "0";
+                panel.style.maxWidth = `${Math.max(0, bounds.width - 20)}px`;
+                const rect = panel.getBoundingClientRect();
+                panel.style.left = `${Math.min(0, bounds.right - 10 - rect.right)}px`;
+            }
+        }
         function setOpen(open) {
-            if (open && (!available || options.onOpen?.() === false)) return;
+            if (open && (launcher.disabled || options.onOpen?.() === false)) return;
             if (!open) {
                 closeDropdowns();
                 if (root.contains(document.activeElement)) launcher.focus();
@@ -170,7 +228,7 @@
             root.hidden = !open;
             launcher.setAttribute("aria-expanded", String(open));
             launcher.setAttribute("aria-pressed", String(open));
-            if (open) dropdowns[0].querySelector("summary").focus();
+            if (open) (available ? unitDropdown : flightPaths).querySelector("summary").focus();
         }
         function closeDropdowns(except = null) {
             for (const dropdown of dropdowns) {
@@ -228,6 +286,22 @@
             destroy() {
                 document.removeEventListener("keydown", keydown);
                 document.removeEventListener("pointerdown", pointerdown, true);
+                map.off("zoomend", updateFlightVectors);
+                map.off("resize", positionDropdowns);
+                for (const dropdown of dropdowns) {
+                    dropdown.querySelector("summary").removeEventListener("click", summaryClick);
+                    dropdown.removeEventListener("toggle", positionDropdowns);
+                }
+                if (flightPaths) {
+                    flightPaths.open = false;
+                    flightPaths.classList.remove("map-dropdown");
+                    flightPaths.classList.add("interface-disclosure");
+                    flightPathPanel.classList.remove("map-dropdown-panel", "map-control-surface");
+                    flightPathPanel.style.removeProperty("left");
+                    flightPathPanel.style.removeProperty("max-width");
+                    flightPathSlot.replaceWith(flightPaths);
+                    if (flightPathRow) flightPathRow.hidden = false;
+                }
                 threats.destroy();
                 clusters.destroy();
                 launcher.remove();
