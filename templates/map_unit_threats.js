@@ -2,6 +2,8 @@
 (function (global) {
     "use strict";
     const COLORS = { friend: "#7066e0", hostile: "#c044a2", neutral: "#449c94", unknown: "#b59a47" };
+    const FEET_PER_METER = 1 / 0.3048;
+    const losId = (unit) => "unit:" + unit.id;
 
     function create(map, L, options) {
         const entries = options.entries.filter(({ unit }) => unit.category === "battalion" && unit.symbol === "ad"
@@ -59,11 +61,27 @@
                 changed();
             };
             const added = () => entry.marker.getElement()?.setAttribute("aria-pressed", String(enabled(entry)));
-            entry.marker.on("click", click).on("add", added);
-            listeners.set(entry.marker, { click, add: added });
+            const contextmenu = (event) => {
+                if (!options.onLOSMenu || options.canToggle?.() === false || !options.isVisible(entry.unit)) return;
+                if (event.originalEvent) L.DomEvent.stop(event.originalEvent);
+                entry.marker.closeTooltip();
+                const at = event.originalEvent ? map.mouseEventToContainerPoint(event.originalEvent)
+                    : map.latLngToContainerPoint(entry.marker.getLatLng());
+                options.onLOSMenu(losId(entry.unit), at);
+            };
+            entry.marker.on("click", click).on("add", added).on("contextmenu", contextmenu);
+            listeners.set(entry.marker, { click, add: added, contextmenu });
         }
         return {
             redraw,
+            getLosRings: () => entries.map(({ unit }) => ({
+                id: losId(unit), label: unit.label,
+                // Campaign positions remain in kilometres even when a spider
+                // temporarily moves the marker to separate overlapping units.
+                center: unit.position.map((km) => km * 1000 * FEET_PER_METER),
+                radius_ft: unit.threat_radius_m * FEET_PER_METER,
+                visible: options.isVisible(unit), markerMenu: true,
+            })),
             addButtons(container, labels) {
                 for (const [side, title] of labels) {
                     const button = global.MapControls.button(`${title} SAM circles`, side, () => {

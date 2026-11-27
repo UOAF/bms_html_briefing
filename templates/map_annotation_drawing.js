@@ -71,8 +71,9 @@
             return `<svg viewBox="-16 -16 32 32" xmlns="http://www.w3.org/2000/svg" fill="none" stroke-linecap="butt"><path d="${path}" stroke="${style.outlineColor}" stroke-width="${style.outlineWidth}"/><path d="${path}" stroke="${SIDES[side]}" stroke-width="${style.width}"/></svg>`;
         }
         if (symbol === "ring" && threatRingStyle) {
-            const style = threatRingStyle;
-            return `<svg viewBox="-16 -16 32 32" xmlns="http://www.w3.org/2000/svg"><circle r="11" fill="${style.fillColor}" fill-opacity="${style.fillOpacity}" stroke="${style.color}" stroke-opacity="${style.opacity}" stroke-width="${style.weight}" stroke-linecap="${style.lineCap}" stroke-dasharray="${style.dashPattern.join(" ")}"/></svg>`;
+            const style = threatRingStyle, center = style.center;
+            return `<svg viewBox="-16 -16 32 32" xmlns="http://www.w3.org/2000/svg"><circle r="11" fill="${style.fillColor}" fill-opacity="${style.fillOpacity}" stroke="${style.color}" stroke-opacity="${style.opacity}" stroke-width="${style.weight}" stroke-linecap="${style.lineCap}" stroke-dasharray="${style.dashPattern.join(" ")}"/>`
+                + (center ? `<circle r="${center.radius}" fill="${center.color}" stroke="${center.strokeColor}" stroke-width="${center.strokeWidth}"/>` : "") + "</svg>";
         }
         const color = SIDES[side];
         if (symbol === "flight" || symbol === "trk") {
@@ -183,7 +184,7 @@
         }
         ctx.restore();
     }
-    function draw(ctx, f, p, anchor, threatRingStyle, threatRingMode = "filled") {
+    function draw(ctx, f, p, anchor, threatRingStyle, threatRingMode = "filled", showRange = false) {
         if (!p.length) return;
         ctx.save();
         ctx.lineCap = "round";
@@ -236,8 +237,20 @@
         }
         if (f.label && f.kind !== "text") text(ctx, f.label, anchor.x, anchor.y - 16, color);
         if (f.symbol === "ring" && threatRingMode !== "none") {
-            const radius = Math.hypot(f.points[1][0] - f.points[0][0], f.points[1][1] - f.points[0][1]);
-            text(ctx, (radius / 6076.12).toFixed(1) + " NM", anchor.x, anchor.y + 18, color);
+            const center = threatRingStyle?.center;
+            if (center) {
+                ctx.setLineDash([]);
+                ctx.beginPath();
+                ctx.arc(anchor.x, anchor.y, center.radius, 0, Math.PI * 2);
+                ctx.fillStyle = center.color;
+                ctx.strokeStyle = center.strokeColor;
+                ctx.lineWidth = center.strokeWidth;
+                ctx.fill(); ctx.stroke();
+            }
+            if (showRange) {
+                const radius = Math.hypot(f.points[1][0] - f.points[0][0], f.points[1][1] - f.points[0][1]);
+                text(ctx, (radius / 6076.12).toFixed(1) + " NM", anchor.x, anchor.y + 18, color);
+            }
         }
         ctx.restore();
     }

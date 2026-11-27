@@ -6,6 +6,7 @@
 <script src="templates/map_unit_clusters.js"></script>
 <script src="templates/map_unit_threats.js"></script>
 <script src="templates/map_units.js"></script>
+<script src="templates/map_los.js"></script>
 <style>
 		@font-face {
 		    font-family: "Map Overlay Mono";
@@ -163,8 +164,21 @@
 		.leaflet-tooltip-anchor:before {
 		    display: none;
 		}
+		.map-header-controls {
+		    display: flex;
+		    align-items: center;
+		    gap: 4px;
+		}
+		.map-header-controls .refreshButton {
+		    flex: 0 0 auto;
+		}
+		.map-header-controls .refreshButton[hidden] {
+		    display: inline-block;
+		    visibility: hidden;
+		}
 		.map-source-select {
 		    width: 100%;
+		    min-width: 0;
 		    margin: 0;
 		}
 		.map-ruler-tooltip {
@@ -226,16 +240,21 @@
 {% if map_available|default(true) %}
 <table width="100%">
   <colgroup>
-    <col style="width:{% if enable_map_collapse|default(true) %}14{% else %}20{% endif %}%;">
-    <col style="width:{% if enable_map_collapse|default(true) %}86{% else %}80{% endif %}%;">
+    <col style="width:{% if enable_map_collapse|default(true) %}22{% else %}20{% endif %}%;">
+    <col style="width:{% if enable_map_collapse|default(true) %}78{% else %}80{% endif %}%;">
   </colgroup>
       <tr>
 	<th class="header" height="1.7em">
+	  <div class="map-header-controls">
 	  <select id="mapSourceSelect" class="map-source-select interface-select" title="Map source">
 	    {% for source in map_source_options|default([{"id": "local", "label": "BMS local"}]) %}
 	    <option value="{{ source.id }}"{% if map_id|default("local") == source.id %} selected{% endif %}>{{ source.label }}</option>
 	    {% endfor %}
 	  </select>
+	  {% if enable_map_bullseye_edit|default(true) %}
+	  <button id="mapBullseyeResetButton" type="button" class="refreshButton" title="Reset bullseye" aria-label="Reset bullseye" hidden>⟳</button>
+	  {% endif %}
+	  </div>
 	</th>
 {% if enable_map_collapse|default(true) %}
 <th class="header clickable" onclick="toggleVisHeader(this)" id="map_header"><span class="arrow">▼</span>Map</th>
@@ -365,6 +384,8 @@ if (IS_WEB_MAP) rulerPane.style.zIndex = 780;
 let mapBaseDataUrl = null;
 map_overlay = IS_WEB_MAP ? null : L.imageOverlay("", bounds, { crossOrigin: true }).addTo(map);
 let bullseyeLatLng = null;
+let savedBullseyeLatLng = null;
+const mapBullseyeResetButton = document.getElementById("mapBullseyeResetButton");
 bullseye_overlay = L.layerGroup().addTo(map);
 bullseye_overlay.getCenter = function() {
     return bullseyeLatLng || map.getCenter();
@@ -407,6 +428,10 @@ function getBullseyeRadius(radiusNm) {
 
 function setBullseye(latlng) {
     bullseyeLatLng = L.latLng(latlng);
+    if (mapBullseyeResetButton) {
+        mapBullseyeResetButton.hidden = !MAP_ENABLE_BULLSEYE_EDIT || !savedBullseyeLatLng
+            || bullseyeLatLng.equals(savedBullseyeLatLng);
+    }
     bullseye_overlay.clearLayers();
     if (IS_WEB_MAP) {
         redrawMapCanvasOverlay();
@@ -1932,6 +1957,7 @@ function setThreatCircleMode(mode) {
     renderMapDrawings();
     window.briefingMapAnnotations?.redraw();
     window.briefingMapUnits?.redraw();
+    window.briefingMapLOS?.redraw();
 }
 
 function cycleThreatCircleMode() {
@@ -1957,6 +1983,7 @@ function setMapRulerMode(active) {
     map.getContainer().classList.toggle("map-ruler-active", mapRulerMode);
     map.getContainer().style.cursor = mapRulerMode ? "crosshair" : "";
     if (mapRulerMode) {
+        window.briefingMapLOS?.close();
         resetMapRuler({ clearFixed: true });
     } else if (!mapRulerEndMarker) {
         resetMapRuler({ clearFixed: true });
@@ -2095,12 +2122,11 @@ if (IS_WEB_MAP && Number.isFinite(initialBullseye.x) && Number.isFinite(initialB
         initialBullseye.gridSizeX,
         initialBullseye.gridSizeY
     );
-    setBullseye(validLatLng(initialBullseyeWeb) ? initialBullseyeWeb : map.getCenter());
+    if (validLatLng(initialBullseyeWeb)) savedBullseyeLatLng = L.latLng(initialBullseyeWeb);
 } else if (!IS_WEB_MAP && Number.isFinite(initialBullseye.lat) && Number.isFinite(initialBullseye.lng)) {
-    setBullseye(initialBullseye);
-} else {
-    setBullseye(map.getCenter());
+    savedBullseyeLatLng = L.latLng(initialBullseye);
 }
+setBullseye(savedBullseyeLatLng || map.getCenter());
 
 function removeMapTileLayers() {
     map_tile_layers.forEach((layer) => {
@@ -2237,9 +2263,10 @@ bindCamFlightPathControls();
 if (!IS_DTC_PAGE && window.BriefingAnnotations && typeof dtcFieldPayload !== "undefined") {
     window.briefingMapAnnotations = BriefingAnnotations.create(map, L, {
         instrumentContainer: mapInstrumentControl.getContainer(),
-        threatRingStyle: MAP_STYLE.threatCircle,
+        threatRingStyle: { ...MAP_STYLE.threatCircle,
+            center: { ...MAP_STYLE.threatCenter, color: MAP_STYLE.threatCircle.color } },
         getThreatRingMode: () => mapThreatCircleMode,
-        scope: JSON.stringify([dtcFieldPayload.popup_scope, THEATER_NAME, getTheaterSizeMeters()]),
+        scope: JSON.stringify([dtcFieldPayload.scope, THEATER_NAME, getTheaterSizeMeters()]),
         extent: IS_WEB_MAP ? getTheaterSizeMeters() * METERS_TO_FEET : fHeight,
         toMap: ([east, north]) => convertCoord([north, east]),
         fromMap: (latlng) => {
@@ -2249,8 +2276,10 @@ if (!IS_DTC_PAGE && window.BriefingAnnotations && typeof dtcFieldPayload !== "un
         onActivate: () => {
             setMapRulerMode(false);
             window.briefingMapUnits?.setOpen(false);
+            window.briefingMapLOS?.close();
         },
-        onChange: () => saveChangedData(),
+        onShowLOS: (id) => window.briefingMapLOS?.show("annotation:" + id),
+        onChange: () => { window.briefingMapLOS?.refresh(); saveChangedData(); },
     });
     window.briefingMapExpansion = MapExpansion.attach(map, mapInstrumentControl.getContainer());
     window.briefingMapUnits = BriefingMapUnits.create(map, L, {
@@ -2264,7 +2293,36 @@ if (!IS_DTC_PAGE && window.BriefingAnnotations && typeof dtcFieldPayload !== "un
         canInspect: () => !mapRulerMode && !window.briefingMapAnnotations.isActive(),
         // Campaign GridIndex coordinates are east/north in kilometres.
         toMap: ([east, north]) => convertCoord([north * 1000 * METERS_TO_FEET, east * 1000 * METERS_TO_FEET]),
-        onOpen: () => window.briefingMapAnnotations.setActive(false, { confirmEdit: true }),
+        onOpen: () => {
+            window.briefingMapLOS?.close();
+            return window.briefingMapAnnotations.setActive(false, { confirmEdit: true });
+        },
+        onLOSMenu: (id, at) => window.briefingMapLOS?.openMenu(id, at),
+        onChange: () => { window.briefingMapLOS?.refresh(); saveChangedData(); },
+    });
+    window.briefingMapLOS = MapLineOfSight.create(map, L, {
+        theater: THEATER_NAME,
+        instrumentContainer: mapInstrumentControl.getContainer(),
+        scope: window.briefingMapAnnotations.snapshot().scope,
+        getThreatRingMode: () => mapThreatCircleMode,
+        toMap: ([east, north]) => convertCoord([north, east]),
+        getRings: () => [
+            ...window.briefingMapAnnotations.snapshot().features.filter((feature) =>
+                feature.kind === "circle" || feature.symbol === "ring").map((feature) => ({
+                    id: "annotation:" + feature.id, label: feature.label,
+                    center: feature.points[0], radius_ft: Math.hypot(feature.points[1][0] - feature.points[0][0],
+                        feature.points[1][1] - feature.points[0][1]),
+                })),
+            ...tstptIniCoords.map((entry) => ({ id: "dtc:" + entry[3],
+                center: [Number(entry[0][1]), Number(entry[0][0])], radius_ft: Number(entry[1]), label: entry[2] })),
+            ...window.briefingMapUnits.getLosRings(),
+        ].filter((ring) => ring.radius_ft > 0 && ring.center.every(Number.isFinite)),
+        canInspect: () => !mapRulerMode && !window.briefingMapAnnotations.isActive(),
+        onOpen: () => {
+            if (!window.briefingMapAnnotations.setActive(false, { confirmEdit: true })) return false;
+            window.briefingMapUnits.setOpen(false);
+            setMapRulerMode(false);
+        },
         onChange: () => saveChangedData(),
     });
 }
@@ -2294,6 +2352,12 @@ if (MAP_ENABLE_BULLSEYE_EDIT) {
         if (window.briefingMapAnnotations?.isActive()) return;
         if (mapRulerMode || ev?.originalEvent?._mapRulerHandled) return;
         setBullseye(ev.latlng);
+        saveChangedData();
+    });
+    mapBullseyeResetButton?.addEventListener("click", function() {
+        if (!savedBullseyeLatLng) return;
+        setBullseye(savedBullseyeLatLng);
+        saveChangedData();
     });
 }
 
@@ -2721,6 +2785,8 @@ async function exportMapImage(options = {}) {
         renderSteerpointLinesCanvas(ctx);
         renderTargetSteerpointsCanvas(ctx);
 
+        await window.briefingMapLOS?.ready();
+        window.briefingMapLOS?.drawCanvas(ctx);
         window.briefingMapUnits?.drawCanvas(ctx);
         window.briefingMapAnnotations?.drawCanvas(ctx);
 

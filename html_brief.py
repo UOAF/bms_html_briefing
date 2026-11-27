@@ -34,6 +34,7 @@ from lib.server.cam_routes import register_cam_routes
 from lib.server.chart_routes import register_chart_routes
 from lib.server.config_routes import register_config_routes
 from lib.server.dtc_routes import register_dtc_routes
+from lib.server.los_routes import register_los_routes
 from lib.server.export_routes import register_export_routes
 from lib.server.file_routes import register_file_routes
 from lib.server.pdf_routes import register_pdf_routes
@@ -335,6 +336,7 @@ def create_app(config_path: Path = DEFAULT_CONFIG_PATH, theater_ini_pattern: Opt
     register_chart_routes(app)
     register_cam_routes(app, ensure_dirs=ensure_dirs, resolve_path=resolve_path)
     register_dtc_routes(app, static_root=STATIC_ROOT)
+    register_los_routes(app)
     register_render_routes(
         app,
         ensure_dirs=ensure_dirs,

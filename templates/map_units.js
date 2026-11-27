@@ -108,6 +108,7 @@
         const threats = global.BriefingMapUnitThreats.create(map, L, {
             entries, isVisible: visible, toRadius: options.toRadius, style: options.threatRingStyle,
             getMode: options.getThreatRingMode, canToggle: options.canInspect, onChange: options.onChange,
+            onLOSMenu: options.onLOSMenu,
             scope: JSON.stringify([options.scope, data?.owner_team_id]),
         });
         const control = L.control({ position: "topleft" });
@@ -278,6 +279,7 @@
         render();
         return {
             setOpen, restore, snapshot: () => ({ ...filters, samCircles: threats.snapshot() }),
+            getLosRings: threats.getLosRings,
             redraw: () => threats.redraw(),
             drawCanvas(ctx) {
                 threats.drawCanvas(ctx);

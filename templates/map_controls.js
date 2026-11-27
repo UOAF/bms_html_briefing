@@ -27,6 +27,7 @@
         clear: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
     };
     Object.assign(ICONS, {
+        los: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
         ruler: '<path d="M4 15l11-11 5 5L9 20zM13 6l2 2M10 9l2 2M7 12l2 2"/>',
         close: '<path d="M18 6L6 18M6 6l12 12"/>',
         done: '<path d="M5 12l4 4L19 6"/>',
@@ -48,6 +49,7 @@
     // One glyph per meaning, reused by the launcher and the drawing toolbar.
     ICONS.pencil = ICONS.pen;
     ICONS.delete = ICONS.clear;
+    ICONS["los-hidden"] = ICONS.los + '<path d="M3 3l18 18"/>';
     function setIcon(element, name) {
         element.dataset.mapIcon = name;
         element.innerHTML = '<svg class="map-control-icon" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>';

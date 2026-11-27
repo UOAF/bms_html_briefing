@@ -393,6 +393,10 @@
             button(inspector, "cancel", "Cancel editing", () => cancel(), "close");
             button(inspector, "done", "Finish editing", finishEditing, "done");
             button(inspector, "delete", "Delete", remove, "delete");
+            button(inspector, "los", "Show LOS", () => {
+                const feature = selectedFeature();
+                if (feature && finishEditing()) options.onShowLOS?.(feature.id);
+            }, "los");
             status = document.createElement("div");
             status.className = "briefing-annotation-status";
             status.setAttribute("role", "status");
@@ -463,7 +467,7 @@
             let coords = points(feature).map(pixel);
             if (feature === draft && feature.kind === "line" && hover) coords = [...coords, pixel(hover)];
             drawing.draw(ctx, feature, coords, pixel(labelPoint(feature)), options.threatRingStyle,
-                options.getThreatRingMode?.() || "filled");
+                options.getThreatRingMode?.() || "filled", feature === draft);
         }
         function pick(position) {
             return [...features].reverse().find((feature) => !(feature.symbol === "ring" && options.getThreatRingMode?.() === "none")
@@ -590,6 +594,8 @@
             [2, 4, 7].forEach((value) => buttons["width-" + value].setAttribute("aria-pressed", String(value === (feature?.width || width))));
             if (mode !== "symbol") palette.hidden = true;
             buttons.delete.hidden = !!draft;
+            buttons.los.hidden = !options.onShowLOS || !!draft
+                || !(feature?.kind === "circle" || feature?.symbol === "ring");
             container.classList.toggle("briefing-annotation-adding", !!mode && mode !== "pan");
             container.classList.toggle("briefing-annotation-drawing", active && mode !== "pan");
             navigation();

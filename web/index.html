@@ -1048,7 +1048,7 @@
               <button id="briefing-scroll-mode-btn" class="auto-export-mode-btn" type="button">CONTINUOUS</button>
             </div>
           </div>
-          <iframe id="brief-frame" class="preview-frame" src="/brief" title="Briefing preview"></iframe>
+          <iframe id="brief-frame" class="preview-frame" title="Briefing preview"></iframe>
           <iframe id="dtc-frame" class="preview-frame" data-src="/dtc" title="DTC management" hidden></iframe>
         </section>
 
@@ -1598,6 +1598,14 @@
       }
       if (previousInstanceId === appInstanceId) {
         return false;
+      }
+      briefingRefreshDraft = null;
+      pendingBriefingResetFromToolbar = false;
+      layoutDrafts.clear();
+      if (briefFrame?.hasAttribute("src") || briefFrame?.hasAttribute("srcdoc")) {
+        briefFrame.contentWindow?.briefingMapLOS?.destroy();
+        briefFrame.removeAttribute("srcdoc");
+        briefFrame.removeAttribute("src");
       }
       try {
         localStorage.removeItem("contenteditables");
@@ -2333,18 +2341,15 @@
       });
       currentPdfOverflow = data.pdf_overflow;
       refreshDtcLinkedDiffIndicators();
+      if (!hasError && currentMainView === "dtc") ensureDtcFrameLoaded();
       return { hasError, appStateReset };
     }
 
     async function loadStatus(allowRetry = true, options = {}) {
       try {
         const data = await fetchJSON("/api/status");
-        const { hasError, appStateReset } = applyStatusData(data);
+        const { hasError } = applyStatusData(data);
         (data.layout_warnings || []).forEach((warning) => log(`[WARNING] ${warning}`));
-        if (appStateReset) {
-          callBriefingLoadedFrame("saveContenteditablesDefaults");
-          callBriefingLoadedFrame("loadChangedData");
-        }
         await maybeAutoExportOnFileChange(data);
         pages = Array.isArray(data.pages) ? data.pages : [];
         pageKeys = Array.isArray(data.page_keys) ? data.page_keys : pages.map((_, idx) => pageKeys[idx] || `page${idx + 1}`);
@@ -2384,8 +2389,8 @@
         const data = await fetchJSON("/api/status");
         const { appStateReset } = applyStatusData(data);
         if (appStateReset) {
-          callBriefingLoadedFrame("saveContenteditablesDefaults");
-          callBriefingLoadedFrame("loadChangedData");
+          await loadStatus();
+          return;
         }
         await maybeAutoExportOnFileChange(data);
         await maybeAutoRefreshOnFileChange(data);
@@ -3550,7 +3555,7 @@
     const dtcViewBtn = document.getElementById("dtc-view-btn");
 
     function ensureDtcFrameLoaded() {
-      if (!dtcFrame) return;
+      if (!dtcFrame || !hasSeenStatusSuccess) return;
       const currentSrc = dtcFrame.getAttribute("src") || "";
       if (!currentSrc) {
         dtcFrame.src = dtcFrame.dataset.src || "/dtc";
@@ -3707,6 +3712,7 @@
 
     if (briefFrame) {
       briefFrame.addEventListener("load", async () => {
+        if (typeof briefFrame.contentWindow?.collectRefreshDraft !== "function") return;
         const clearLinkedStorage = pendingBriefingResetFromToolbar;
         pendingBriefingResetFromToolbar = false;
         if (clearLinkedStorage) window.dtcFieldStore.reset();
@@ -3784,7 +3790,9 @@
     }
 
     function refreshFrame(frame, path, waitForLoad = false, { preserveScroll = true, html = null } = {}) {
-      if (!frame) return waitForLoad ? Promise.resolve(false) : undefined;
+      // Check the server session and clear stale storage before any preview can
+      // restore drawings or launch LOS requests from a previous app run.
+      if (!frame || !hasSeenStatusSuccess) return waitForLoad ? Promise.resolve(false) : undefined;
       const prevScroll = preserveScroll ? getFrameScroll(frame) : 0;
       let resolveLoad = null;
       let timeoutId = null;

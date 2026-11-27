@@ -32,6 +32,7 @@ function collectRefreshDraft() {
     }
     if (window.briefingMapAnnotations) view.__map_annotations = window.briefingMapAnnotations.snapshot();
     if (window.briefingMapUnits) view.__map_units = window.briefingMapUnits.snapshot();
+    if (window.briefingMapLOS) view.__map_los = window.briefingMapLOS.snapshot();
     return { scope: dtcFieldPayload.scope, baseline: briefingDefaults, fields, view };
 }
 
@@ -146,6 +147,7 @@ function collectChangedData() {
     };
     if (window.briefingMapAnnotations) contentData.__map_annotations = window.briefingMapAnnotations.snapshot();
     if (window.briefingMapUnits) contentData.__map_units = window.briefingMapUnits.snapshot();
+    if (window.briefingMapLOS) contentData.__map_los = window.briefingMapLOS.snapshot();
     contenteditableElements.forEach(el => {
         const key = el.id;
         contentData[key] = serializeEditableContent(el);
@@ -255,6 +257,7 @@ function loadImages() {
 function restoreMapView(contentData) {
     window.briefingMapAnnotations?.restore(contentData.__map_annotations);
     window.briefingMapUnits?.restore(contentData.__map_units);
+    window.briefingMapLOS?.restore(contentData.__map_los);
     try {
 	const currentMapBaseMode = typeof MAP_BASE_MODE != 'undefined' ? MAP_BASE_MODE : "local_tiles";
 	const savedMapBaseMode = contentData["mapBaseMode"];
