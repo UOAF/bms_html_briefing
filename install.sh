@@ -78,6 +78,8 @@ copy_git_tracked_dir "templates" "$APP_DIR/templates"
 copy_git_tracked_dir "web" "$APP_DIR/web"
 copy_git_tracked_dir "licenses" "$APP_DIR/licenses"
 copy_git_tracked_dir "dist/leaflet" "$APP_DIR/dist/leaflet"
+copy_git_tracked_dir "dist/leaflet.markercluster" "$APP_DIR/dist/leaflet.markercluster"
+copy_git_tracked_dir "dist/milsymbol" "$APP_DIR/dist/milsymbol"
 # create kneeboards directory without copying existing files
 mkdir -p "$APP_DIR/kneeboards"
 

@@ -1,4 +1,4 @@
-"""Read-only map projections, restricted to each viewing team's intelligence.
+"""Read-only map projections, with spotting restrictions for mobile units.
 
 Category grouping and base-scenario loading follow frag_helper. Stored spotting
 bits and country-to-team mapping follow OpenCAM's UNI and TEA records.
@@ -6,14 +6,20 @@ bits and country-to-team mapping follow OpenCAM's UNI and TEA records.
 from __future__ import annotations
 
 import logging
+import math
 from pathlib import Path
+
+from openchart import api as openchart_api
+from lib.progress import ProgressCallback
 
 from .opencam.cam_container import CamContainer
 from .opencam.obj_parser import ObjectiveRecord, parse_obj_records
 from .opencam.obd_parser import ObjectiveDeltaRecord, parse_obd_records
+from .opencam.objective_state import merge_objective_deltas
 from .opencam.support_files import SupportData, detect_container_version
 from .opencam.tea_parser import TeamInfo, parse_tea_record
 from .opencam.uni_wrappers import FlightUnit, Unit
+from .sam_types import ThreatType, load_sam_types
 from .types import ParsedCmpData, SavedMapUnit, SavedMapUnits
 
 logger_ui = logging.getLogger("ui_logger")
@@ -29,7 +35,60 @@ GROUND_SYMBOLS = {
     "rocket": "art", "rocket artillery": "art", "sp guns": "art",
     "towed artillery": "art", "towed gun": "art",
 }
-UNIT_HIDDEN_FLAGS = 0x01 | 0x20000  # OpenCAM: dead, inactive.
+
+
+def add_airfield_runways(
+    result: SavedMapUnits, *, data_root: Path | None, source_path: Path,
+    warnings: list[str], progress: ProgressCallback | None = None,
+) -> None:
+    """Resolve precise airfield anchors and layouts once for all saved team views."""
+    airfields: dict[str, list[SavedMapUnit]] = {}
+    for view in [result, *result.get("team_views", {}).values()]:
+        for item in view["items"]:
+            if item["category"] == "airfield":
+                airfields.setdefault(item["id"], []).append(item)
+    if not airfields or data_root is None:
+        return
+
+    def warn(reason):
+        message = f"Map runways unavailable: {reason}"
+        warnings.append(message)
+        logger_ui.warning("%s; Save: %s", message, source_path)
+
+    if progress:
+        progress(stage="runways", message="Runways", current=0, total=len(airfields))
+    try:
+        source = openchart_api.TheaterSource(data_root)
+    except Exception as exc:
+        warn(exc)
+        return
+    for index, copies in enumerate(airfields.values(), 1):
+        item = copies[0]
+        try:
+            east, north = item["position"]
+            airfield = source.resolve_airfield(openchart_api.AirfieldQuery(
+                position_x=north * 1000 / 0.3048, position_y=east * 1000 / 0.3048,
+            ))
+            runways = [{
+                "start": [value * 0.0003048 for value in runway.start_offset_ft],
+                "end": [value * 0.0003048 for value in runway.end_offset_ft],
+                "designators": list(runway.designators),
+            } for runway in source.airfield_runways(airfield)]
+            origin = source.airfield_position(airfield)
+            endpoints = [point for runway in runways for point in (runway["start"], runway["end"])]
+            center = [(min(point[i] for point in endpoints) + max(point[i] for point in endpoints)) / 2
+                      if endpoints else 0.0 for i in range(2)]
+            position = [origin[i] * 0.0003048 + center[i] for i in range(2)]
+            for runway in runways:
+                for endpoint in ("start", "end"):
+                    runway[endpoint] = [value - center[i] for i, value in enumerate(runway[endpoint])]
+            for copy in copies:
+                copy["position"] = position
+                copy["runways"] = runways
+        except Exception as exc:
+            warn(f"{item['label']}: {exc}")
+        if progress:
+            progress(stage="runways", message="Runways", current=index, total=len(airfields))
 
 
 def entry_by_extension(container: CamContainer, extension: str):
@@ -56,7 +115,8 @@ def load_map_units(
     try:
         teams = tuple(record.team for record in parse_tea_record(
             entry, container_version=version).team_records)
-        result = project_map_unit_views(units, (), (), teams, cmp, support)
+        sam_types = load_sam_types(support)
+        result = project_map_unit_views(units, (), (), teams, cmp, support, sam_types=sam_types)
     except Exception as exc:
         warn(f"Map units unavailable: {exc}")
         return empty
@@ -67,7 +127,7 @@ def load_map_units(
         objectives = load_objectives(container, source_path, cmp.scenario, campaign_directories)
         delta_entry = entry_by_extension(container, ".obd")
         deltas = parse_obd_records(delta_entry, container_version=version) if delta_entry else ()
-        return project_map_unit_views(units, objectives, deltas, teams, cmp, support)
+        return project_map_unit_views(units, objectives, deltas, teams, cmp, support, sam_types=sam_types)
     except Exception as exc:
         # Missing airfield context must not hide the valid mobile unit layer.
         warn(f"Map airfields unavailable: {exc}")
@@ -102,15 +162,16 @@ def project_map_unit_views(
     units: tuple[Unit, ...], objectives: tuple[ObjectiveRecord, ...],
     deltas: tuple[ObjectiveDeltaRecord, ...], teams: tuple[TeamInfo, ...],
     cmp: ParsedCmpData, support: SupportData,
+    *, sam_types: dict[int, ThreatType] | None = None,
 ) -> SavedMapUnits:
     """Keep team views in the loaded summary; select the briefing team at render."""
-    result = project_map_units(units, objectives, deltas, teams, cmp, support)
+    result = project_map_units(units, objectives, deltas, teams, cmp, support, sam_types=sam_types)
     teams_by_id = {team.who: team for team in teams if 0 <= team.who < 8}
     flight_teams = {}
     for unit in units:
         if not isinstance(unit, FlightUnit):
             continue
-        team = teams_by_id.get(int(unit.get("owner")))
+        team = teams_by_id.get(unit.owner_country_id)
         if team is not None and team.cteam in teams_by_id:
             flight_teams[f"{unit.unit_id[0]}:{unit.unit_id[1]}"] = team.cteam
     if flight_teams:
@@ -118,7 +179,7 @@ def project_map_unit_views(
         result["team_views"] = {
             str(team_id): {"owner_team_id": team_id, "items": result["items"]}
             if team_id == result["owner_team_id"] else project_map_units(
-                units, objectives, deltas, teams, cmp, support, viewpoint_team_id=team_id,
+                units, objectives, deltas, teams, cmp, support, viewpoint_team_id=team_id, sam_types=sam_types,
             ) for team_id in sorted(set(flight_teams.values()))
         }
     return result
@@ -128,7 +189,7 @@ def project_map_units(
     units: tuple[Unit, ...], objectives: tuple[ObjectiveRecord, ...],
     deltas: tuple[ObjectiveDeltaRecord, ...], teams: tuple[TeamInfo, ...],
     cmp: ParsedCmpData, support: SupportData,
-    *, viewpoint_team_id: int | None = None,
+    *, viewpoint_team_id: int | None = None, sam_types: dict[int, ThreatType] | None = None,
 ) -> SavedMapUnits:
     teams_by_id = {team.who: team for team in teams if 0 <= team.who < 8}
 
@@ -141,25 +202,24 @@ def project_map_units(
     # CMP active_team is a team count, not the player's team index.
     owner_team = viewpoint_team_id
     if owner_team is None and squadron is not None:
-        owner_team = coalition(int(squadron.get("owner")))
+        owner_team = coalition(squadron.owner_country_id)
     if owner_team not in teams_by_id:
         return {"owner_team_id": None, "items": []}
     owner = teams_by_id[owner_team]
     items: list[SavedMapUnit] = []
 
-    def visible_side(country: int, spotted: int) -> str | None:
+    def side_for(country: int) -> str | None:
         team_id = coalition(country)
         if team_id is None:
             return None
         relation = owner.stance_name(team_id)
-        side = "friend" if team_id == owner_team or relation in {"Allied", "Friendly"} else {
+        return "friend" if team_id == owner_team or relation in {"Allied", "Friendly"} else {
             "Hostile": "hostile", "At War": "hostile", "Neutral": "neutral",
         }.get(relation, "unknown")
-        # Identification is the upper byte; it does not imply current spotting.
-        return side if side == "friend" or spotted & (1 << owner_team) else None
 
-    def append(record, identifier, category, country, side, symbol, label, heading_deg=None):
-        x, y = int(record.get("x")), int(record.get("y"))
+    def append(identifier, category, position, country, side, symbol, label, *,
+               heading_deg=None, altitude_ft=None, sam_type=None):
+        x, y = position
         if x < 0 or y < 0 or (x == 0 and y == 0):
             return
         team_id = coalition(country)
@@ -169,50 +229,74 @@ def project_map_units(
                               "side": side, "label": label, "team": team_name or f"Team {team_id}"}
         if heading_deg is not None:
             item["heading_deg"] = heading_deg
+        if altitude_ft is not None and math.isfinite(altitude_ft):
+            item["altitude_ft"] = altitude_ft
+        if sam_type:
+            item["sam_type"] = sam_type.label
+            item["threat_radius_m"] = sam_type.radius_feet * 0.3048
         items.append(item)
 
     for unit in units:
         if unit.kind not in {"battalion", "task_force", "flight"}:
             continue
-        if unit.record.unit_flags & UNIT_HIDDEN_FLAGS:
+        if unit.has_unit_flag("dead") or unit.inactive:
             continue
-        country = int(unit.get("owner"))
-        side = visible_side(country, int(unit.get("spotted")))
+        country = unit.owner_country_id
+        side = side_for(country)
         if side is None:
             continue
-        class_entry = support.ct_by_number.get(unit.record.ct_index)
-        unit_class = support.ucd_by_number.get(class_entry.entity_idx) if class_entry else None
+        identified = unit.has_identified_team_bit(owner_team)
+        unit_class = unit.unit_class
+        # Permanently stationary battalions need neither spotting nor identification.
+        # Missing class data must not grant that exemption.
+        static_battalion = (unit.kind == "battalion" and unit_class is not None
+                            and unit_class.move_type == 0)
+        if side != "friend" and not static_battalion:
+            # Identification does not imply current spotting.
+            if not unit.has_spotted_team_bit(owner_team):
+                continue
+            if unit.kind in {"battalion", "task_force"} and not identified:
+                continue
         name = unit_class.name if unit_class else ""
         symbol = "generic"
         heading_deg = None
-        label = f"{unit.get('name_id')} {name or unit.kind.replace('_', ' ')}".strip()
+        altitude_ft = None
+        sam_type = None
+        label = f"{unit.name_id} {name or unit.kind.replace('_', ' ')}".strip()
         if unit.kind == "battalion":
             symbol = GROUND_SYMBOLS.get(" ".join(name.replace("_", " ").lower().split()), "generic")
+            if symbol == "ad" and unit_class:
+                sam_type = (sam_types or {}).get(unit_class.number)
+                if sam_type:
+                    label += f" ({sam_type.label})"
         elif isinstance(unit, FlightUnit):
             symbol = "flight"
             # Saved campaign direction: N, NE, E, ..., NW; 8 means "Here".
-            direction = int(unit.get("last_direction"))
+            direction = unit.last_direction_code
             if 0 <= direction < 8:
                 heading_deg = direction * 45
-            callsign = unit.callsign_view
-            label = str(callsign["name"]) if callsign else f"Flight {unit.campaign_id}"
-            if unit.aircraft_name:
-                label += f" · {unit.aircraft_name}"
-        append(unit, unit.unit_id, unit.kind, country, side, symbol, label, heading_deg)
+            altitude_ft = unit.flight_altitude_ft
+            if side == "friend":
+                callsign = unit.callsign_view
+                label = str(callsign["name"]) if callsign else f"Flight {unit.campaign_id}"
+                if unit.aircraft_name:
+                    label += f" · {unit.aircraft_name}"
+            elif identified:
+                label = unit.aircraft_name or "Unknown flight"
+            else:
+                label = "Unknown flight"
+        append(unit.unit_id, unit.kind, unit.campaign_position, country, side, symbol, label,
+               heading_deg=heading_deg, altitude_ft=altitude_ft, sam_type=sam_type)
 
-    delta_by_id = {delta.objective_id: delta for delta in deltas}
-    for objective in objectives:
-        entry = support.ct_by_number.get(objective.objective_type - 100)
-        if entry is None or (entry.domain, entry.class_) != (3, 4):
+    for objective in merge_objective_deltas(objectives, deltas, support=support):
+        if objective.base.airfield_kind not in {"airbase", "airstrip"}:
             continue
-        if entry.type_ not in {1, 2} or (entry.type_ == 1 and entry.specific == 7):
-            continue
-        current = delta_by_id.get(objective.objective_id, objective)
-        country = int(current.get("owner"))
-        side = visible_side(country, int(objective.get("spotted")))
+        country = objective.owner
+        # Airfield locations are public; ownership still determines their side.
+        side = side_for(country)
         if side is None:
             continue
-        label = objective.objective_name_raw.split(b"\0", 1)[0].decode("utf-8", errors="replace").strip()
-        append(objective, objective.objective_id, "airfield", country, side, "ab",
-               label or f"Airfield {objective.get('camp_id')}")
+        label = objective.name.strip()
+        append(objective.objective_id, "airfield", (objective.base.x, objective.base.y),
+               country, side, "ab", label or f"Airfield {objective.camp_id}")
     return {"owner_team_id": owner_team, "items": items}

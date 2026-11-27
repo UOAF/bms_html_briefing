@@ -86,7 +86,27 @@
 
 ## Bundled asset licenses
 
-- [Wikimedia NATO symbols — CdnMCG, CC BY-SA 4.0](assets/wikimedia-nato-symbols.md): `assets/nato_symbols.js`
+### Leaflet.markercluster
+
+- Upstream: [Leaflet/Leaflet.markercluster](https://github.com/Leaflet/Leaflet.markercluster)
+- License: [MIT](assets/leaflet-markercluster-MIT-LICENCE.txt)
+- Local files: `dist/leaflet.markercluster/leaflet.markercluster.js`, `dist/leaflet.markercluster/MarkerCluster.css`
+- Local source: `frag_helper/web/vendor/leaflet.markercluster` at `f492d40f92b384ddb8a4d2b724f1e3514b342809`
+- Reference integration: `frag_helper/web/frag_map.js` → `templates/map_unit_clusters.js`
+- Adaptation date: 2026-11-24
+
+### Milsymbol
+
+- Upstream: [spatialillusions/milsymbol](https://github.com/spatialillusions/milsymbol)
+- Version: `3.0.4` (revision `b05f2d7cbadb0845ca637d346a2d7d8163ab59cb`)
+- License: [MIT](../dist/milsymbol/LICENSE)
+- Local runtime: `dist/milsymbol/milsymbol.js`
+- Release: [npm tarball](https://registry.npmjs.org/milsymbol/-/milsymbol-3.0.4.tgz)
+- Release SHA-512 (base64): `Jrs1RBCag2IzyEJwI476i2+pNHdi8WMwAp2mDD23g3TR48ERdHmdQgPXZUosRKyhPMr58/eOPyyLE53lMPPAgw==`
+- Integration: `templates/map_annotation_drawing.js`
+
+### Other assets
+
 - `bms-cards-LICENSE`
 - `ibm-plex-mono-OFL-1.1.txt`
 - `inter-OFL-1.1.txt`

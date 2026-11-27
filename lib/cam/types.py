@@ -257,15 +257,27 @@ class SummaryOutput(TypedDict):
     warnings: list[str]
 
 
+class SavedMapRunway(TypedDict):
+    """East/north offsets from the marker anchor in campaign kilometers."""
+
+    start: list[float]
+    end: list[float]
+    designators: list[str]
+
+
 class SavedMapUnit(TypedDict):
     id: str
     category: str
-    position: list[int]
+    position: list[float]
     symbol: str
     side: str
     label: str
     team: str
     heading_deg: NotRequired[int]
+    altitude_ft: NotRequired[float]
+    sam_type: NotRequired[str]
+    threat_radius_m: NotRequired[float]
+    runways: NotRequired[list[SavedMapRunway]]
 
 
 class SavedMapUnits(TypedDict):

@@ -1,4 +1,9 @@
 test/
+tests/
+debug/
+dev_docs/
+dtc_docs/
+
 venv/
 .venv/
 pyinstaller_venv/
@@ -13,7 +18,6 @@ assets/*
 !assets/targets
 !assets/fonts
 !assets/logo.png
-!assets/nato_symbols.js
 
 backup/
 
@@ -27,15 +31,25 @@ kneeboards/
 
 dist/*
 !dist/leaflet
+!dist/leaflet.markercluster
+!dist/milsymbol
 build/
 debug.log
 build/*
 dist_cli/
 build_cli/
 .vscode/
+AGENTS.md
 
 config.local.ini
 theaters_4.37.local.ini
 theaters_4.38.local.ini
-/install_win.sh
-/lib/_version.py
+install_win.sh
+install_cli_win.sh
+lib/_version.py
+
+nightly_message.md
+release_nightly.sh
+release_nightly.py
+update_nightly.bat
+lib/cam/opencam/VENDOR_NOTES.md

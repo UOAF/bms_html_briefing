@@ -1,6 +1,10 @@
 <link rel="stylesheet" href="templates/map_controls.css">
 <script src="templates/map_controls.js"></script>
 <script src="templates/map_expansion.js"></script>
+<link rel="stylesheet" href="dist/leaflet.markercluster/MarkerCluster.css">
+<script src="dist/leaflet.markercluster/leaflet.markercluster.js"></script>
+<script src="templates/map_unit_clusters.js"></script>
+<script src="templates/map_unit_threats.js"></script>
 <script src="templates/map_units.js"></script>
 <style>
 		@font-face {
@@ -349,7 +353,8 @@ if (!IS_WEB_MAP) {
     webBasemapPane.style.zIndex = 200;
     map.createPane("webOverlayCanvas");
     const webOverlayCanvasPane = map.getPane("webOverlayCanvas");
-    webOverlayCanvasPane.style.zIndex = 700;
+    // Above geographic labels, below unit spider legs, markers and tooltips.
+    webOverlayCanvasPane.style.zIndex = 375;
     webOverlayCanvasPane.style.pointerEvents = "none";
 }
 map.createPane("rulerPane");
@@ -1926,6 +1931,7 @@ function setThreatCircleMode(mode) {
     updateThreatCircleButton();
     renderMapDrawings();
     window.briefingMapAnnotations?.redraw();
+    window.briefingMapUnits?.redraw();
 }
 
 function cycleThreatCircleMode() {
@@ -1948,6 +1954,7 @@ function setMapRulerMode(active) {
     if (active && window.briefingMapAnnotations?.setActive(false, { confirmEdit: true }) === false) return;
     mapRulerMode = Boolean(active);
     setMapRulerButtonActive(mapRulerMode);
+    map.getContainer().classList.toggle("map-ruler-active", mapRulerMode);
     map.getContainer().style.cursor = mapRulerMode ? "crosshair" : "";
     if (mapRulerMode) {
         resetMapRuler({ clearFixed: true });
@@ -1957,9 +1964,7 @@ function setMapRulerMode(active) {
 }
 
 function clearMapRuler() {
-    mapRulerMode = false;
-    setMapRulerButtonActive(false);
-    map.getContainer().style.cursor = "";
+    setMapRulerMode(false);
     resetMapRuler({ clearFixed: true });
 }
 
@@ -2195,7 +2200,9 @@ function drawWebMap() {
             map.createPane(paneName);
         }
         const pane = map.getPane(paneName);
-        pane.style.zIndex = String(layerDefNumber(layerDef, "zIndex", "z_index", 200 + index));
+        // Basemap labels stay below Leaflet's overlay (400), marker and tooltip panes.
+        pane.style.zIndex = String(Math.min(350, layerDefNumber(layerDef, "zIndex", "z_index", 200 + index)));
+        pane.style.pointerEvents = "none";
         pane.style.filter = layerDefValue(layerDef, "filter", "filter") || "";
         pane.style.mixBlendMode = layerDefValue(layerDef, "blendMode", "blend_mode") || "normal";
         pane.dataset.exportLayer = layerDefBoolean(layerDef, "export", "export", true) ? "1" : "0";
@@ -2249,6 +2256,11 @@ if (!IS_DTC_PAGE && window.BriefingAnnotations && typeof dtcFieldPayload !== "un
     window.briefingMapUnits = BriefingMapUnits.create(map, L, {
         data: {{ map_units | default({'owner_team_id': none, 'items': []}) | tojson }},
         instrumentContainer: mapInstrumentControl.getContainer(),
+        scope: JSON.stringify([dtcFieldPayload.popup_scope, THEATER_NAME]),
+        threatRingStyle: MAP_STYLE.threatCircle,
+        getThreatRingMode: () => mapThreatCircleMode,
+        toRadius: (meters) => convertDistance(meters * METERS_TO_FEET),
+        canInspect: () => !mapRulerMode && !window.briefingMapAnnotations.isActive(),
         // Campaign GridIndex coordinates are east/north in kilometres.
         toMap: ([east, north]) => convertCoord([north * 1000 * METERS_TO_FEET, east * 1000 * METERS_TO_FEET]),
         onOpen: () => window.briefingMapAnnotations.setActive(false, { confirmEdit: true }),

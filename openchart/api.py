@@ -13,7 +13,7 @@ from typing import Mapping
 import xml.etree.ElementTree as ET
 
 from . import __version__ as _PACKAGE_VERSION
-from .geometry import build_parking_charts
+from .geometry import build_parking_charts, build_runways
 from .model_geometry import is_airport_surface_feature, is_building_feature
 from .resvg_render import (
     PdfBackendError,
@@ -76,6 +76,15 @@ class ResolvedAirfield:
     icao: str | None
     _source_token: str = field(default="", repr=False, compare=False)
     _campaign_id: int = field(default=-1, repr=False, compare=False)
+
+
+@dataclass(frozen=True)
+class AirfieldRunway:
+    """Runway endpoints as east/north offsets in feet from the airfield origin."""
+
+    start_offset_ft: tuple[float, float]
+    end_offset_ft: tuple[float, float]
+    designators: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -317,6 +326,29 @@ class TheaterSource:
             _source_token=self._source_token,
             _campaign_id=entry.campaign_id,
         )
+
+    def airfield_position(self, airfield: ResolvedAirfield) -> tuple[float, float]:
+        """Return the precise objective origin as east/north theater feet."""
+        placement = self._airport_for(airfield).placement
+        return placement.position_y, placement.position_x
+
+    def airfield_runways(self, airfield: ResolvedAirfield) -> tuple[AirfieldRunway, ...]:
+        """Return placed runway axes and BMS designators without rendering a chart."""
+        airport = self._airport_for(airfield)
+        angle = math.radians(airport.placement.heading)
+        cosine, sine = math.cos(angle), math.sin(angle)
+
+        def offset(point):
+            return (point.x * cosine + point.y * sine,
+                    -point.x * sine + point.y * cosine)
+
+        return tuple(AirfieldRunway(
+            start_offset_ft=offset(runway.start), end_offset_ft=offset(runway.end),
+            designators=tuple(end.designator for end in runway.ends),
+        ) for runway in build_runways(
+            airport.layout, airport.atc, airport.magnetic_variation_degrees,
+            objective_heading_degrees=airport.placement.heading,
+        ))
 
     def describe_chart(
         self,
@@ -1009,6 +1041,7 @@ __all__ = [
     "OPENCHART_RENDERER_VERSION",
     "AirfieldQuery",
     "ResolvedAirfield",
+    "AirfieldRunway",
     "ChartKind",
     "ChartDescriptor",
     "ChartWarning",

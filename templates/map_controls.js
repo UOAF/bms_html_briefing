@@ -5,6 +5,9 @@
  */
 (function (global) {
     "use strict";
+    const PATHS = {
+        task_force: "M4 14l3 6h10l3-6zM8 14V8h8v6M12 8V3M9 5h6",
+    };
     const ICONS = {
         pan: '<path d="M12 3v18M3 12h18M12 3l-3 3m3-3l3 3M12 21l-3-3m3 3l3-3M3 12l3-3m-3 3l3 3M21 12l-3-3m3 3l-3 3"/>',
         select: '<path d="M5 3l12 8-5.5 1.2L9 18z"/>',
@@ -31,7 +34,7 @@
         collapse: '<path d="M3 9h6V3M15 3v6h6M21 15h-6v6M9 21v-6H3"/>',
         units: '<rect x="3" y="8" width="14" height="11" rx="1"/><path d="M7 8V4h14v11h-4M3 8l14 11M17 8L3 19"/>',
         battalion: '<rect x="3" y="6" width="18" height="12"/><ellipse cx="12" cy="12" rx="5" ry="3"/>',
-        task_force: '<path d="M4 14l3 6h10l3-6zM8 14V8h8v6M12 8V3M9 5h6"/>',
+        task_force: `<path d="${PATHS.task_force}"/>`,
         flight: '<path d="M12 3l2 7 7 4v2l-7-2v5l2 2H8l2-2v-5l-7 2v-2l7-4z"/>',
         airfield: '<path d="M8 3h8v18H8zM12 5v2m0 3v2m0 3v2m0 3v1"/>',
         friend: '<rect x="3" y="6" width="18" height="12"/>',
@@ -63,5 +66,5 @@
         });
         return element;
     }
-    global.MapControls = { button, setIcon };
+    global.MapControls = { button, setIcon, paths: PATHS };
 })(window);

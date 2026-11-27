@@ -5,7 +5,7 @@ from pathlib import Path
 
 from lib.theater_paths import resolve_data_directory_from_theater, resolve_theater_data_root
 from lib.cam.brief_data import build_cam_brief_data
-from lib.cam.map_units import load_map_units
+from lib.cam.map_units import add_airfield_runways, load_map_units
 from lib.campaign_paths import campaign_dirs
 from lib.cam.types import ParsedCmpData, ParsedL16Data, ParsedTwxData, SummaryOutput, Vuid
 from lib.parsers.parse_l16 import load_parsed_l16_for_save
@@ -93,6 +93,11 @@ def extract_cam_brief_data(
         campaign_directories=campaign_dirs(
             bms_base_dir=bms_base_dir, theater_target_folder=theater_target_folder,
             theater_name=theater_name),
+    )
+
+    add_airfield_runways(
+        map_units, data_root=support_base_dir, source_path=source_path,
+        warnings=warnings, progress=progress,
     )
 
     return build_cam_brief_data(
