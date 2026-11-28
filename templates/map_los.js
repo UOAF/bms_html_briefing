@@ -272,6 +272,7 @@
             entry.controller = controller;
             const current = () => !destroyed && !controller.signal.aborted && entries.get(entry.ring.id) === entry;
             entry.pending = Promise.resolve().then(async () => {
+                let loaded = null;
                 try {
                     if (!current()) return false;
                     const selected = entry.ring;
@@ -282,7 +283,7 @@
                     });
                     if (!response.ok) throw new Error("LOS unavailable");
                     const reader = response.body.getReader(), decoder = new TextDecoder();
-                    let buffer = "", loaded = null;
+                    let buffer = "";
                     try {
                         while (true) {
                             const { value, done } = await reader.read();
@@ -305,13 +306,6 @@
                     } finally { reader.releaseLock(); }
                     if (!current()) return false;
                     if (!loaded) throw new Error("LOS unavailable");
-                    entry.profile = loaded;
-                    entry.altitude = clampAltitude(entry.altitude, entry);
-                    entry.status = `Ground ${Math.round(loaded.ground_ft)} ft MSL`;
-                    if (activeId === selected.id) { defaultAltitude = entry.altitude; controls(); }
-                    updateCoverage(entry); redraw();
-                    options.onChange?.();
-                    return true;
                 } catch (error) {
                     if (!current()) return false;
                     controller.abort();
@@ -319,9 +313,22 @@
                     if (activeId === entry.ring.id) controls();
                     console.warn("LOS unavailable", error);
                     return false;
-                } finally {
-                    entry.controller = null; entry.pending = null;
                 }
+                entry.profile = loaded;
+                entry.altitude = clampAltitude(entry.altitude, entry);
+                entry.status = `Ground ${Math.round(loaded.ground_ft)} ft MSL`;
+                // A display or persistence failure must not invalidate usable
+                // terrain data or prevent an export from using its profile.
+                try {
+                    if (activeId === entry.ring.id) { defaultAltitude = entry.altitude; controls(); }
+                    updateCoverage(entry); redraw();
+                    options.onChange?.();
+                } catch (error) {
+                    console.error("LOS display/state update failed", error);
+                }
+                return true;
+            }).finally(() => {
+                entry.controller = null; entry.pending = null;
             });
             return entry.pending;
         }

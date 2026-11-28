@@ -2327,14 +2327,6 @@ if (!IS_DTC_PAGE && window.BriefingAnnotations && typeof dtcFieldPayload !== "un
     });
 }
 
-try {
-    if (typeof restoreMapView === "function") {
-        restoreMapView(JSON.parse(localStorage.getItem('contenteditables') || '{}'));
-    }
-} catch (error) {
-    console.error(error);
-}
-
 map.on("zoomend", function() {
     if (bullseyeLatLng) setBullseye(bullseyeLatLng);
     if (IS_WEB_MAP) {

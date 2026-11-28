@@ -9,6 +9,13 @@ window.onload = function()
     catch { savedContentDefaults = {}; }
     saveContenteditablesDefaults();
 
+    // Cached LOS can finish immediately; restore it only after the stores and
+    // generated defaults are ready for its change callback to save state.
+    if (typeof map !== "undefined") {
+        try { restoreMapView(JSON.parse(localStorage.getItem("contenteditables") || "{}")); }
+        catch (error) { console.error(error); }
+    }
+
     const restore = localStorage.getItem("onrefresh");
     if (restore === "restore") loadChangedData();
     if (restore === "reset") saveChangedData();

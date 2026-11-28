@@ -1,15 +1,22 @@
 # Changelog
-## [v1.3.2]() - DATE
+## [v1.4.0]() - DATE
 ### Features:
 - Added (finally) an option to automatically refresh briefing contents when callsign.ini or briefing.txt changes.
-- Between the releases 1.3.1 and 1.3.2 a standalone cli was much improved by oakdesign and is now provided as a standalone binary along with the release.
+- Between the releases 1.3.1 and 1.4.0 a standalone cli was much improved by oakdesign and is now provided as a standalone binary along with the release.
+- New map features:
+  - Drawing toolbar adapted from BMS Cards app;
+  - Show spotted units and airfields on the map;
+  - For a SAM, threat steerpoint circle or arbitrary drawn threat circle show LOS at particular altitude. 
 ### Improvements:
 - Auto-export and the new auto-refresh settings moved to the "Settings" tab, and their state can now be saved to config.ini from there.
-- More robust laser code handling (Havhingstor)
 - MFOB is now computed for later steerpoints even if the computation for the earlier ones fails for some reason; the reason for failure is explained in the tooltip.
 ### Bugfixes:
 - Properly handle water elevation; don't write negative elevation into the callsign.ini (relevant for the pop-up computer, offset aimpoints and map elevation display).
 - Force reload more .js on version bumb. 
+
+## [v1.3.2](https://github.com/UOAF/bms_html_briefing/releases/tag/v1.3.2) - 2026-11-21
+- Fix for 4.38.2 save file loading with malformed rack data (Havhingstor).
+- More robust laser code handling (Havhingstor)
 
 ## [v1.3.1](https://github.com/UOAF/bms_html_briefing/releases/tag/v1.3.1) - 2026-10-17
 
