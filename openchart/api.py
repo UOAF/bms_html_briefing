@@ -329,12 +329,12 @@ class TheaterSource:
 
     def airfield_position(self, airfield: ResolvedAirfield) -> tuple[float, float]:
         """Return the precise objective origin as east/north theater feet."""
-        placement = self._airport_for(airfield).placement
+        placement = self._airport_for(airfield, include_model_dimensions=False).placement
         return placement.position_y, placement.position_x
 
     def airfield_runways(self, airfield: ResolvedAirfield) -> tuple[AirfieldRunway, ...]:
-        """Return placed runway axes and BMS designators without rendering a chart."""
-        airport = self._airport_for(airfield)
+        """Return placed runway axes and designators without loading model bounds."""
+        airport = self._airport_for(airfield, include_model_dimensions=False)
         angle = math.radians(airport.placement.heading)
         cosine, sine = math.cos(angle), math.sin(angle)
 
@@ -525,7 +525,9 @@ class TheaterSource:
             warnings=svg_document.warnings,
         )
 
-    def _airport_for(self, airfield: ResolvedAirfield) -> AirportData:
+    def _airport_for(
+        self, airfield: ResolvedAirfield, *, include_model_dimensions: bool = True,
+    ) -> AirportData:
         if not isinstance(airfield, ResolvedAirfield):
             raise OpenChartContractError(
                 "airfield must be a ResolvedAirfield",
@@ -547,7 +549,9 @@ class TheaterSource:
                 details={"airfield_key": airfield.key},
             )
         try:
-            return self._repository.airport(airfield._campaign_id)
+            return self._repository.airport(
+                airfield._campaign_id, include_model_dimensions=include_model_dimensions,
+            )
         except Exception as exc:
             raise UnsupportedAirfieldError(
                 str(exc),

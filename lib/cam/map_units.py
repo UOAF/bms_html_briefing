@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from pathlib import Path
 
 from openchart import api as openchart_api
@@ -24,6 +25,7 @@ from .sam_types import ThreatType, load_sam_types
 from .types import ParsedCmpData, SavedMapUnit, SavedMapUnits
 
 logger_ui = logging.getLogger("ui_logger")
+logger = logging.getLogger("html_brief_log")
 
 
 # Broad display categories from frag_helper; unknown classes retain a generic sign.
@@ -50,6 +52,8 @@ def add_airfield_runways(
                 airfields.setdefault(item["id"], []).append(item)
     if not airfields or data_root is None:
         return
+    started = time.perf_counter()
+    loaded = 0
 
     def warn(reason):
         message = f"Map runways unavailable: {reason}"
@@ -86,10 +90,13 @@ def add_airfield_runways(
             for copy in copies:
                 copy["position"] = position
                 copy["runways"] = runways
+            loaded += 1
         except Exception as exc:
             warn(f"{item['label']}: {exc}")
         if progress:
             progress(stage="runways", message="Runways", current=index, total=len(airfields))
+    logger.info("Map runways loaded: %d/%d airfields in %.2fs; Save: %s",
+                loaded, len(airfields), time.perf_counter() - started, source_path)
 
 
 def entry_by_extension(container: CamContainer, extension: str):

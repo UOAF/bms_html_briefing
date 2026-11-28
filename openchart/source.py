@@ -175,12 +175,15 @@ class AirportRepository:
                 self._class_tables_by_entity_idx,
             )
         )
-        self._airports: dict[int, AirportData] = {}
+        self._airports: dict[tuple[int, bool], AirportData] = {}
 
-    def airport(self, campaign_id: int) -> AirportData:
-        """Load one indexed airport's complete chart facts."""
+    def airport(
+        self, campaign_id: int, *, include_model_dimensions: bool = True,
+    ) -> AirportData:
+        """Load one airport, optionally omitting model bounds for map queries."""
 
-        cached = self._airports.get(campaign_id)
+        key = (campaign_id, include_model_dimensions)
+        cached = self._airports.get(key)
         if cached is not None:
             return cached
         entry = self._entries_by_campaign_id.get(campaign_id)
@@ -193,8 +196,8 @@ class AirportRepository:
             raise AirportDataError(
                 f"campaign ID {campaign_id} is not an airfield in {source}"
             )
-        airport = self._load_airport(entry)
-        self._airports[campaign_id] = airport
+        airport = self._load_airport(entry, include_model_dimensions=include_model_dimensions)
+        self._airports[key] = airport
         return airport
 
     def _load_campaign_objectives(self) -> tuple[Objective, ...] | None:
@@ -217,7 +220,9 @@ class AirportRepository:
             support=self.support,
         )
 
-    def _load_airport(self, entry: AirfieldIndexEntry) -> AirportData:
+    def _load_airport(
+        self, entry: AirfieldIndexEntry, *, include_model_dimensions: bool = True,
+    ) -> AirportData:
         support = self.support
         theater_data = support.theater_data
         layout = load_objective_feature_layout(
@@ -225,6 +230,7 @@ class AirportRepository:
             entry.objective_type,
             expected_count=entry.feature_status_count,
             strict_model_dimensions=False,
+            include_model_dimensions=include_model_dimensions,
         )
         if layout is None:
             count = (
