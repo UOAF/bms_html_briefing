@@ -105,6 +105,8 @@ theater = <BMS theater>
 
 ### Map
 
+<img src="examples/map_drawing.png" alt="right" width="45%"/>
+
 Starting with version 0.5 there is an option to add a map to the kneeboards. This uses [Leaflet](https://leafletjs.com/).
 
 The map can be dragged with the mouse and zoomed with the mouse wheel. Double-click sets the bullseye. Loading the save file saves bullseye automatically.
