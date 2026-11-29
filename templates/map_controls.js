@@ -5,6 +5,9 @@
  */
 (function (global) {
     "use strict";
+    const PATHS = {
+        task_force: "M4 14l3 6h10l3-6zM8 14V8h8v6M12 8V3M9 5h6",
+    };
     const ICONS = {
         pan: '<path d="M12 3v18M3 12h18M12 3l-3 3m3-3l3 3M12 21l-3-3m3 3l3-3M3 12l3-3m-3 3l3 3M21 12l-3-3m3 3l-3 3"/>',
         select: '<path d="M5 3l12 8-5.5 1.2L9 18z"/>',
@@ -24,6 +27,7 @@
         clear: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
     };
     Object.assign(ICONS, {
+        los: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
         ruler: '<path d="M4 15l11-11 5 5L9 20zM13 6l2 2M10 9l2 2M7 12l2 2"/>',
         close: '<path d="M18 6L6 18M6 6l12 12"/>',
         done: '<path d="M5 12l4 4L19 6"/>',
@@ -31,7 +35,7 @@
         collapse: '<path d="M3 9h6V3M15 3v6h6M21 15h-6v6M9 21v-6H3"/>',
         units: '<rect x="3" y="8" width="14" height="11" rx="1"/><path d="M7 8V4h14v11h-4M3 8l14 11M17 8L3 19"/>',
         battalion: '<rect x="3" y="6" width="18" height="12"/><ellipse cx="12" cy="12" rx="5" ry="3"/>',
-        task_force: '<path d="M4 14l3 6h10l3-6zM8 14V8h8v6M12 8V3M9 5h6"/>',
+        task_force: `<path d="${PATHS.task_force}"/>`,
         flight: '<path d="M12 3l2 7 7 4v2l-7-2v5l2 2H8l2-2v-5l-7 2v-2l7-4z"/>',
         airfield: '<path d="M8 3h8v18H8zM12 5v2m0 3v2m0 3v2m0 3v1"/>',
         friend: '<rect x="3" y="6" width="18" height="12"/>',
@@ -45,6 +49,7 @@
     // One glyph per meaning, reused by the launcher and the drawing toolbar.
     ICONS.pencil = ICONS.pen;
     ICONS.delete = ICONS.clear;
+    ICONS["los-hidden"] = ICONS.los + '<path d="M3 3l18 18"/>';
     function setIcon(element, name) {
         element.dataset.mapIcon = name;
         element.innerHTML = '<svg class="map-control-icon" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>';
@@ -63,5 +68,5 @@
         });
         return element;
     }
-    global.MapControls = { button, setIcon };
+    global.MapControls = { button, setIcon, paths: PATHS };
 })(window);

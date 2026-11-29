@@ -9,6 +9,13 @@ window.onload = function()
     catch { savedContentDefaults = {}; }
     saveContenteditablesDefaults();
 
+    // Cached LOS can finish immediately; restore it only after the stores and
+    // generated defaults are ready for its change callback to save state.
+    if (typeof map !== "undefined") {
+        try { restoreMapView(JSON.parse(localStorage.getItem("contenteditables") || "{}")); }
+        catch (error) { console.error(error); }
+    }
+
     const restore = localStorage.getItem("onrefresh");
     if (restore === "restore") loadChangedData();
     if (restore === "reset") saveChangedData();
@@ -32,6 +39,7 @@ function collectRefreshDraft() {
     }
     if (window.briefingMapAnnotations) view.__map_annotations = window.briefingMapAnnotations.snapshot();
     if (window.briefingMapUnits) view.__map_units = window.briefingMapUnits.snapshot();
+    if (window.briefingMapLOS) view.__map_los = window.briefingMapLOS.snapshot();
     return { scope: dtcFieldPayload.scope, baseline: briefingDefaults, fields, view };
 }
 
@@ -146,6 +154,7 @@ function collectChangedData() {
     };
     if (window.briefingMapAnnotations) contentData.__map_annotations = window.briefingMapAnnotations.snapshot();
     if (window.briefingMapUnits) contentData.__map_units = window.briefingMapUnits.snapshot();
+    if (window.briefingMapLOS) contentData.__map_los = window.briefingMapLOS.snapshot();
     contenteditableElements.forEach(el => {
         const key = el.id;
         contentData[key] = serializeEditableContent(el);
@@ -255,6 +264,7 @@ function loadImages() {
 function restoreMapView(contentData) {
     window.briefingMapAnnotations?.restore(contentData.__map_annotations);
     window.briefingMapUnits?.restore(contentData.__map_units);
+    window.briefingMapLOS?.restore(contentData.__map_los);
     try {
 	const currentMapBaseMode = typeof MAP_BASE_MODE != 'undefined' ? MAP_BASE_MODE : "local_tiles";
 	const savedMapBaseMode = contentData["mapBaseMode"];

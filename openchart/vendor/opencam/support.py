@@ -802,9 +802,11 @@ def load_objective_feature_layout(
     *,
     expected_count: int | None = None,
     strict_model_dimensions: bool = True,
+    include_model_dimensions: bool = True,
 ) -> ObjectiveFeatureLayout | None:
     """Load the authored layout, optionally recording invalid model bounds.
 
+    Runway-only callers can skip model bounds and their filesystem lookups.
     Tolerant callers retain features with absent bounds and a diagnostic;
     other layout and point-data errors still propagate.
     """
@@ -826,7 +828,8 @@ def load_objective_feature_layout(
     if objective_ct_idx != support_ct_number:
         return None
     features = _load_objective_feature_definitions(
-        support, fed_path, strict_model_dimensions=strict_model_dimensions
+        support, fed_path, strict_model_dimensions=strict_model_dimensions,
+        include_model_dimensions=include_model_dimensions,
     )
     if tuple(feature.index for feature in features) != tuple(range(len(features))):
         return None
@@ -974,6 +977,7 @@ def _load_objective_feature_definitions(
     path: Path,
     *,
     strict_model_dimensions: bool = True,
+    include_model_dimensions: bool = True,
 ) -> tuple[ObjectiveFeatureDefinition, ...]:
     features: list[ObjectiveFeatureDefinition] = []
     for node in _xml_root(path).findall("FED"):
@@ -985,7 +989,7 @@ def _load_objective_feature_definitions(
         class_table = support.ct_by_number.get(feature_ct_idx)
         model_dimensions = None
         model_dimensions_issue = None
-        if class_table is not None:
+        if include_model_dimensions and class_table is not None:
             for models_dir in support.paths.models_dirs:
                 parent_path = _casefold_path(
                     models_dir,

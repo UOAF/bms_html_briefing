@@ -32,7 +32,7 @@ WEB_MAP_SOURCES = {
                 "attribution": "Tiles &copy; Esri",
                 "opacity": 1.0,
                 "max_native_zoom": 23,
-                "z_index": 650,
+                "z_index": 350,
             },
         ],
     },

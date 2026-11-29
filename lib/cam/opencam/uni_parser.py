@@ -10,6 +10,7 @@ from .binary import (
     BinaryReader,
     BytesCodec,
     Codec,
+    F32,
     I16,
     I32,
     U16,
@@ -331,7 +332,8 @@ def _read_waypoint(reader: BinaryReader) -> Waypoint:
 
 def _read_flight_record(fields: FieldMap, reader: BinaryReader, unit_type: int) -> None:
     _read_unit_prefix_after_type(fields, reader, unit_type)
-    _opaque(fields, reader, "flight_z_fuel_burnt_raw", 4 + 4)
+    _set(fields, "flight_z", reader.f32(), F32)
+    _set(fields, "fuel_burnt", reader.i32(), I32)
     _opaque(fields, reader, "fuel_initial_raw", 4 * 4)
     _opaque(fields, reader, "laser_code_raw", 2 * 4)
     _opaque(fields, reader, "last_move_last_combat_raw", 4 + 4)

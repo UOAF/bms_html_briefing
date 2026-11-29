@@ -1,6 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 import sys
+from pathlib import Path
 
 hiddenimports = ["lib.pdf_worker", "lib._version", "openchart.fonts"]
 hooksconfig = {}
@@ -49,7 +50,7 @@ a = Analysis(
         ('licenses/python/openchart-OpenTaxiway-LICENSE.md', 'licenses/python'),
     ],
     hiddenimports=hiddenimports,
-    hookspath=[],
+    hookspath=[str(Path(SPECPATH) / "hooks")],
     hooksconfig=hooksconfig,
     runtime_hooks=[],
     excludes=[],

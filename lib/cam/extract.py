@@ -3,9 +3,9 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from lib.theater_paths import resolve_theater_data_root
+from lib.theater_paths import resolve_data_directory_from_theater, resolve_theater_data_root
 from lib.cam.brief_data import build_cam_brief_data
-from lib.cam.map_units import load_map_units
+from lib.cam.map_units import add_airfield_runways, load_map_units
 from lib.campaign_paths import campaign_dirs
 from lib.cam.types import ParsedCmpData, ParsedL16Data, ParsedTwxData, SummaryOutput, Vuid
 from lib.parsers.parse_l16 import load_parsed_l16_for_save
@@ -70,6 +70,8 @@ def extract_cam_brief_data(
         support_base_dir=support_base_dir,
         container_version=container_version,
         warnings=warnings,
+        bms_base_dir=bms_base_dir,
+        theater_name=theater_name,
     )
 
     warnings.extend(twx_data.warnings)
@@ -78,8 +80,10 @@ def extract_cam_brief_data(
     support = units[0].support if units else None
     if support is None and support_base_dir is not None:
         try:
-            support = load_support_data(_support_paths_from_base(support_base_dir))
-        except BmsSupportError:
+            support = load_support_data(_support_paths_from_base(
+                support_base_dir, bms_base_dir=bms_base_dir, theater_name=theater_name,
+            ))
+        except (BmsSupportError, OSError):
             pass
     if progress:
         progress(stage="map", message="Map units", current=None, total=None)
@@ -89,6 +93,11 @@ def extract_cam_brief_data(
         campaign_directories=campaign_dirs(
             bms_base_dir=bms_base_dir, theater_target_folder=theater_target_folder,
             theater_name=theater_name),
+    )
+
+    add_airfield_runways(
+        map_units, data_root=support_base_dir, source_path=source_path,
+        warnings=warnings, progress=progress,
     )
 
     return build_cam_brief_data(
@@ -177,13 +186,17 @@ def _parse_uni_units(
     support_base_dir: Path | None,
     container_version: int | None,
     warnings: list[str],
+    bms_base_dir: str | Path | None = None,
+    theater_name: str | None = None,
 ) -> tuple[Unit, ...]:
     if entry is None:
         warnings.append(".uni entry not found in CAM container")
         return ()
 
     try:
-        support_paths = _support_paths_from_base(support_base_dir)
+        support_paths = _support_paths_from_base(
+            support_base_dir, bms_base_dir=bms_base_dir, theater_name=theater_name,
+        )
         support = load_support_data(support_paths)
         records = parse_uni_records(
             entry,
@@ -206,7 +219,8 @@ def _resolve_support_root(
     """Resolve explicit theater context; never pick an arbitrary add-on."""
     root = resolve_theater_data_root(bms_base_dir, theater_name)
     if root is not None:
-        root = root.resolve()
+        # A theater may declare a shared object database in another directory.
+        return root.resolve()
     if theater_target_folder:
         target = Path(theater_target_folder).expanduser()
         if not target.is_absolute() and bms_base_dir:
@@ -215,21 +229,26 @@ def _resolve_support_root(
         for candidate in (target, *target.parents):
             if candidate.name.casefold() == "objects" and candidate.parent.name.casefold() == "terrdata":
                 target_root = candidate.parent.parent
-                return target_root if root is None or root == target_root else None
-    if root is not None:
-        return root
+                return target_root
     if bms_base_dir and not theater_name:
         return (Path(bms_base_dir).expanduser() / "Data").resolve()
     return None
 
 
-def _support_paths_from_base(support_base_dir: Path | None) -> BmsSupportPaths:
+def _support_paths_from_base(
+    support_base_dir: Path | None, *, bms_base_dir: str | Path | None = None,
+    theater_name: str | None = None,
+) -> BmsSupportPaths:
     if support_base_dir is None:
         raise BmsSupportError("support base directory could not be inferred")
 
     if not support_base_dir.is_dir():
         raise BmsSupportError(f"missing required support files under {support_base_dir}")
-    return resolve_support_paths(support_base_dir)
+    return resolve_support_paths(
+        support_base_dir,
+        campaign_dir=resolve_data_directory_from_theater(bms_base_dir, theater_name, "campaigndir"),
+        objects_dir=resolve_data_directory_from_theater(bms_base_dir, theater_name, "objectdir"),
+    )
 
 
 def _as_vuid(value: object) -> Vuid | None:

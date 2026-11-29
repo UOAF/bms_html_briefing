@@ -8,14 +8,82 @@ import struct
 
 from .record_fields import FieldMap
 from .support_files import (
-    BmsSupportError, SupportData, VehicleClassEntry, WeaponClassEntry, ResolvedAircraftData,
+    BmsSupportError, SupportData, UnitClassEntry, VehicleClassEntry, WeaponClassEntry, ResolvedAircraftData,
     ResolvedWeaponData,
     format_campaign_time_z,
 )
 from .uni_parser import UnitRecord, VuId, Waypoint, FlightLoadoutRecord
 
 
+UNIT_FLAG_DEAD = 0x01
+UNIT_FLAG_ASSIGNED = 0x04
+UNIT_FLAG_ORDERED = 0x08
+UNIT_FLAG_NO_PLANNING = 0x10
+UNIT_FLAG_PARENT = 0x20
+UNIT_FLAG_ENGAGED = 0x40
 UNIT_FLAG_HUMAN_CONTROLLED = 0x80
+UNIT_FLAG_SCRIPTED = 0x100
+UNIT_FLAG_COMMANDO = 0x200
+UNIT_FLAG_MOVING = 0x400
+UNIT_FLAG_REFUSED = 0x800
+UNIT_FLAG_HAS_ECM = 0x1000
+UNIT_FLAG_CARGO = 0x2000
+UNIT_FLAG_COMBAT = 0x4000
+UNIT_FLAG_BROKEN = 0x8000
+UNIT_FLAG_LOSSES = 0x10000
+UNIT_FLAG_INACTIVE = 0x20000
+UNIT_FLAG_FRAGMENTED = 0x40000
+UNIT_FLAG_TARGETED = 0x100000
+UNIT_FLAG_RETREATING = 0x200000
+UNIT_FLAG_DETACHED = 0x400000
+UNIT_FLAG_SUPPORTED = 0x800000
+UNIT_FLAG_TEMP_DESTINATION = 0x1000000
+UNIT_FLAG_FINAL = 0x100000
+UNIT_FLAG_HAS_PILOTS = 0x200000
+UNIT_FLAG_DIVERTED = 0x400000
+UNIT_FLAG_FIRED = 0x800000
+UNIT_FLAG_LOCKED = 0x1000000
+UNIT_FLAG_IA_KILL = 0x2000000
+UNIT_FLAG_NO_ABORT = 0x4000000
+
+COMMON_UNIT_FLAG_NAMES = {
+    UNIT_FLAG_DEAD: "dead",
+    UNIT_FLAG_ASSIGNED: "assigned",
+    UNIT_FLAG_ORDERED: "ordered",
+    UNIT_FLAG_NO_PLANNING: "no_planning",
+    UNIT_FLAG_PARENT: "parent",
+    UNIT_FLAG_ENGAGED: "engaged",
+    UNIT_FLAG_SCRIPTED: "scripted",
+    UNIT_FLAG_COMMANDO: "commando",
+    UNIT_FLAG_MOVING: "moving",
+    UNIT_FLAG_REFUSED: "transport_refused",
+    UNIT_FLAG_HAS_ECM: "has_ecm",
+    UNIT_FLAG_CARGO: "cargo",
+    UNIT_FLAG_COMBAT: "combat",
+    UNIT_FLAG_BROKEN: "broken",
+    UNIT_FLAG_LOSSES: "has_losses",
+    UNIT_FLAG_INACTIVE: "inactive",
+    UNIT_FLAG_FRAGMENTED: "fragmented",
+}
+GROUND_UNIT_FLAG_NAMES = {
+    UNIT_FLAG_TARGETED: "targeted",
+    UNIT_FLAG_RETREATING: "retreating",
+    UNIT_FLAG_DETACHED: "detached",
+    UNIT_FLAG_SUPPORTED: "supported",
+    UNIT_FLAG_TEMP_DESTINATION: "temporary_destination",
+}
+AIR_UNIT_FLAG_NAMES = {
+    UNIT_FLAG_FINAL: "final",
+    UNIT_FLAG_HAS_PILOTS: "has_pilots",
+    UNIT_FLAG_DIVERTED: "diverted",
+    UNIT_FLAG_FIRED: "fired",
+    UNIT_FLAG_LOCKED: "locked",
+    UNIT_FLAG_IA_KILL: "instant_action_kill",
+    UNIT_FLAG_NO_ABORT: "no_abort",
+}
+
+SPOTTING_TEAM_COUNT = 8
+SPOTTING_TEAM_MASK = (1 << SPOTTING_TEAM_COUNT) - 1
 WAYPOINT_ACTION_PRECISION = -1
 WAYPOINT_ACTION_TAKEOFF = 1
 WAYPOINT_ACTION_PUSH = 2
@@ -84,6 +152,66 @@ class Unit:
     @property
     def kind(self) -> str:
         return self.record.kind
+
+    @property
+    def campaign_position(self) -> tuple[int, int]:
+        """Exact signed 16-bit campaign-grid coordinates stored in `.uni`."""
+        return int(self.get("x")), int(self.get("y"))
+
+    @property
+    def owner_country_id(self) -> int:
+        """Stored controlling-country code, not a derived campaign team index."""
+        return int(self.get("owner"))
+
+    @property
+    def name_id(self) -> int:
+        """Stored element number used in unit names."""
+        return int(self.get("name_id"))
+
+    @property
+    def current_wp(self) -> int:
+        """Stored route-progress value; not an inferred in-flight status."""
+        return int(self.get("current_wp"))
+
+    @property
+    def tactic_code(self) -> int:
+        return int(self.get("tactic"))
+
+    @property
+    def unit_flags_raw(self) -> int:
+        return self.record.unit_flags
+
+    @property
+    def unit_flags_unsigned(self) -> int:
+        return self.unit_flags_raw & 0xFFFFFFFF
+
+    def has_unit_flag(self, name: str) -> bool:
+        names = _unit_flag_names(self.kind)
+        return bool(self.unit_flags_unsigned & _flag_mask(names, name, "unit"))
+
+    @property
+    def inactive(self) -> bool:
+        return self.has_unit_flag("inactive")
+
+    @property
+    def spotted_team_mask(self) -> int:
+        return int(self.get("spotted")) & SPOTTING_TEAM_MASK
+
+    @property
+    def identified_team_mask(self) -> int:
+        return (int(self.get("spotted")) >> SPOTTING_TEAM_COUNT) & SPOTTING_TEAM_MASK
+
+    def has_spotted_team_bit(self, team_id: int) -> bool:
+        _validate_team_id(team_id)
+        return bool(self.spotted_team_mask & (1 << team_id))
+
+    def has_identified_team_bit(self, team_id: int) -> bool:
+        _validate_team_id(team_id)
+        return bool(self.identified_team_mask & (1 << team_id))
+
+    @property
+    def unit_class(self) -> UnitClassEntry | None:
+        return _unit_class_for_unit_record(self.record, self.support)
 
     @property
     def campaign_id(self) -> int:
@@ -229,6 +357,18 @@ class FlightLoadout:
 @dataclass
 class FlightUnit(Unit):
     """Convenience API for flight unit records."""
+
+    @property
+    def flight_sim_z(self) -> float:
+        return float(self.get("flight_z"))
+
+    @property
+    def flight_altitude_ft(self) -> float:
+        return -self.flight_sim_z
+
+    @property
+    def last_direction_code(self) -> int:
+        return int(self.get("last_direction"))
 
     @property
     def aircraft_count(self) -> int:
@@ -590,6 +730,48 @@ def wrap_unit(
 def wrap_units(records: Sequence[UnitRecord], support: SupportData) -> tuple[Unit, ...]:
     record_index = {record.unit_id: record for record in records}
     return tuple(wrap_unit(record, support, record_index) for record in records)
+
+
+def _unit_class_for_unit_record(
+    record: UnitRecord,
+    support: SupportData,
+) -> UnitClassEntry | None:
+    ct_entry = support.ct_by_number.get(record.ct_index)
+    if ct_entry is None:
+        return None
+    return support.ucd_by_number.get(ct_entry.entity_idx)
+
+
+def _unit_flag_names(kind: str) -> dict[int, str]:
+    names = dict(COMMON_UNIT_FLAG_NAMES)
+    if kind in {"battalion", "brigade"}:
+        names.update(GROUND_UNIT_FLAG_NAMES)
+    elif kind in {"flight", "package", "squadron"}:
+        names.update(AIR_UNIT_FLAG_NAMES)
+    if kind == "squadron":
+        names[UNIT_FLAG_HUMAN_CONTROLLED] = "human_controlled"
+    return names
+
+
+def _flag_mask(names: Mapping[int, str], name: object, category: str) -> int:
+    if not isinstance(name, str):
+        raise UnitWrapperError(
+            f"{category} flag name must be a string, got {type(name).__name__}"
+        )
+    matches = [mask for mask, candidate in names.items() if candidate == name]
+    if len(matches) != 1:
+        expected = ", ".join(names.values())
+        raise UnitWrapperError(
+            f"unknown {category} flag {name!r}; expected one of {expected}"
+        )
+    return matches[0]
+
+
+def _validate_team_id(team_id: int) -> None:
+    if not 0 <= team_id < SPOTTING_TEAM_COUNT:
+        raise ValueError(
+            f"team_id must be between 0 and {SPOTTING_TEAM_COUNT - 1}, got {team_id}"
+        )
 
 
 def _vehicle_for_unit_record(

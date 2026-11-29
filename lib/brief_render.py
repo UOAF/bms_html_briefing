@@ -30,6 +30,7 @@ CAM_MAP_COLORS = [
 ]
 
 logger = logging.getLogger("html_brief_log")
+logger_ui = logging.getLogger("ui_logger")
 
 
 def _as_int(value: Any) -> int | None:
@@ -401,6 +402,56 @@ def _get_moon_data_from_date(
         logger.debug("Moon data lookup failed for date %r: %s", date_string, exc)
         return _default_moon_data()
 
+def _map_units_for_briefing(summary, packages, briefing_package_number, own_flight):
+    """Resolve the viewing team from the current briefing on every render."""
+    empty = {"owner_team_id": None, "items": []}
+
+    def unavailable(reason):
+        logger_ui.warning("Map units unavailable: %s; Save: %s; Package: %s; Flight: %s; Callsign: %s",
+                          reason, summary.get("source_path", ""), briefing_package_number,
+                          _object_attr(own_flight, "flight"), _object_attr(own_flight, "callsign"))
+        return empty
+
+    saved = summary.get("map_units")
+    if not isinstance(saved, dict):
+        return unavailable("missing map data")
+    team_views = saved.get("team_views", {})
+    flight_teams = saved.get("flight_teams", {})
+    if not team_views or not flight_teams:
+        return unavailable("missing team data")
+    package_number = _as_int(briefing_package_number)
+    flight_number = _as_int(_object_attr(own_flight, "flight"))
+    callsign = _normalize_callsign(_object_attr(own_flight, "callsign"))
+    if flight_number is None and not callsign:
+        return unavailable("missing briefing flight")
+    matches = {}
+    for package in packages:
+        if package_number is not None and _as_int(package.get("package_number")) != package_number:
+            continue
+        for flight in package.get("flights", []):
+            if not isinstance(flight, dict):
+                continue
+            if flight_number is not None and _as_int(flight.get("flight_number")) != flight_number:
+                continue
+            if callsign and _normalize_callsign(flight.get("callsign")) != callsign:
+                continue
+            identifier = flight.get("unit_id", {})
+            key = f"{identifier.get('num')}:{identifier.get('creator')}"
+            matches[key] = flight_teams.get(key)
+    if len(matches) != 1:
+        return unavailable("briefing/save mismatch" if not matches else "ambiguous briefing flight")
+    view = team_views.get(str(next(iter(matches.values()))))
+    if not isinstance(view, dict) or not isinstance(view.get("owner_team_id"), int):
+        return unavailable("missing flight team")
+    saved_team = saved.get("owner_team_id")
+    if isinstance(saved_team, int) and saved_team != view["owner_team_id"]:
+        logger_ui.info("Map units; Briefing team: %s; Saved team: %s; Save: %s; Package: %s; Flight: %s; Callsign: %s",
+                       view["owner_team_id"], saved_team, summary.get("source_path", ""),
+                       briefing_package_number, _object_attr(own_flight, "flight"),
+                       _object_attr(own_flight, "callsign"))
+    return {"owner_team_id": view.get("owner_team_id"), "items": view.get("items", [])}
+
+
 def _build_summary_render_context(
     brief_summary: dict[str, Any] | None,
     selected_package_index: int | None,
@@ -590,7 +641,7 @@ def _build_summary_render_context(
         "moon_data": moon_data,
         "map_flight_overlays": map_flight_overlays,
         "map_tanker_overlay": map_tanker_overlay,
-        "map_units": brief_summary.get("map_units", empty_context["map_units"]),
+        "map_units": _map_units_for_briefing(brief_summary, packages, briefing_package_number, own_flight),
     }
 
 

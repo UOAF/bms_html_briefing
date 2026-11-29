@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import logging
 import math
+import mmap
 import re
 import struct
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from lib.theater_paths import resolve_theater_txt_path
+from lib.terrain_leveling import TerrainLeveling, TerrainLevelingError, grid_spacing
+from lib.terrain_los_bounds import TerrainHeightBounds, read_height_bounds
+from lib.theater_paths import resolve_data_directory_from_theater, resolve_theater_txt_path
 
 
 logger = logging.getLogger("html_brief_log")
@@ -43,13 +46,21 @@ class HeightmapSpec:
 
 
 class HeightmapSampler:
-    def __init__(self, spec: HeightmapSpec, water_spec: HeightmapSpec | None = None):
+    def __init__(self, spec: HeightmapSpec, water_spec: HeightmapSpec | None = None,
+                 leveling: TerrainLeveling | None = None):
         self.spec = spec
         self.water_spec = water_spec
+        self.leveling = leveling
         self._files = {}
         self._lock = threading.Lock()
+        self._los_bounds: TerrainHeightBounds | None = None
+        self._los_bounds_loaded = False
 
     def elevation_feet(self, north_feet: float, east_feet: float) -> int:
+        return round(self.surface_elevation_feet(north_feet, east_feet))
+
+    def surface_elevation_feet(self, north_feet: float, east_feet: float) -> float:
+        """Unrounded surface height for slope/line-of-sight calculations."""
         if north_feet < 0 or north_feet > self.spec.max_north_feet or east_feet < 0 or east_feet > self.spec.max_east_feet:
             raise CoordinateOutOfBoundsError(
                 "Coordinates outside theater bounds: "
@@ -74,36 +85,61 @@ class HeightmapSampler:
             h11 = self._surface_height(x1, y1)
         top = h00 + (h10 - h00) * dx
         bottom = h01 + (h11 - h01) * dx
-        return round(top + (bottom - top) * dy)
+        return top + (bottom - top) * dy
 
     def _surface_height(self, pixel_x: int, pixel_y: int) -> int:
         terrain = self._read_sample(self.spec, pixel_x, pixel_y)
+        if self.leveling is not None:
+            terrain = self.leveling.elevation(pixel_x, pixel_y, terrain)
         if self.water_spec is None:
             return terrain
-        # LoadHybridHeightmap raises each terrain sample to its water cell
-        # before GetGroundLevel interpolates the resulting surface.
+        # Raise each leveled terrain sample to its water cell before interpolation.
         water_x = pixel_x * self.water_spec.width // self.spec.width
         water_y = pixel_y * self.water_spec.height // self.spec.height
         water = self._read_sample(self.water_spec, water_x, water_y)
         return max(terrain, water)
+
+    def surface_grid_height(self, column: int, row: int) -> int:
+        """One grid vertex, with the same leveling/water corrections as point lookup."""
+        if not (0 <= column < self.spec.width and 0 <= row < self.spec.height):
+            raise CoordinateOutOfBoundsError(f"Heightmap vertex outside grid: {column}, {row}")
+        with self._lock:
+            return self._surface_height(column, row)
+
+    def los_height_bounds(self) -> TerrainHeightBounds | None:
+        """Load the small native bounds grid once per sampler, when available."""
+        with self._lock:
+            if not self._los_bounds_loaded:
+                path = _resolve_case_insensitive(self.spec.path.parent, ["LOSMax.raw"])
+                if path is not None:
+                    sources = [self.spec.path]
+                    if self.water_spec is not None:
+                        sources.append(self.water_spec.path)
+                    if self.leveling is not None:
+                        sources.extend(self.leveling.source_paths)
+                    try:
+                        self._los_bounds = read_height_bounds(path, self.spec.width, self.spec.height, tuple(sources))
+                        logger.info("LOS terrain bounds: %s (%s)", path,
+                                    "loaded" if self._los_bounds is not None else "stale or incompatible; using fallback")
+                    except (OSError, ValueError) as exc:
+                        logger.warning("LOS terrain bounds unavailable; using fallback: %s", exc)
+                self._los_bounds_loaded = True
+            return self._los_bounds
 
     def _read_sample(self, spec: HeightmapSpec, pixel_x: int, pixel_y: int) -> int:
         offset = (pixel_y * spec.width + pixel_x) * 2
         heightmap = self._files.get(spec.path)
         if heightmap is None:
             try:
-                heightmap = spec.path.open("rb")
-            except OSError as exc:
+                with spec.path.open("rb") as source:
+                    heightmap = mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ)
+            except (OSError, ValueError) as exc:
                 raise HeightmapReadError(f"Could not open heightmap {spec.path}: {exc}") from exc
             self._files[spec.path] = heightmap
         try:
-            heightmap.seek(offset)
-            raw = heightmap.read(2)
-        except OSError as exc:
+            return struct.unpack_from("<h", heightmap, offset)[0]
+        except (OSError, struct.error) as exc:
             raise HeightmapReadError(f"Could not read heightmap {spec.path}: {exc}") from exc
-        if len(raw) != 2:
-            raise HeightmapReadError(f"Expected 2 bytes at offset {offset}, got {len(raw)}")
-        return int(struct.unpack("<h", raw)[0])
 
 
 _SAMPLER_CACHE: dict[tuple[str, str], HeightmapSampler] = {}
@@ -135,9 +171,43 @@ def get_heightmap_sampler(
         sampler = _SAMPLER_CACHE.get(key)
         if sampler is None:
             spec = _resolve_heightmap_spec(base_dir, theater_name, theater_size_km)
-            sampler = HeightmapSampler(spec, _resolve_water_heightmap_spec(spec))
+            sampler = HeightmapSampler(spec, _resolve_water_heightmap_spec(spec),
+                                       _resolve_leveling(base_dir, theater_name, spec))
             _SAMPLER_CACHE[key] = sampler
         return sampler
+
+
+def _resolve_leveling(base_dir, theater_name, spec: HeightmapSpec) -> TerrainLeveling | None:
+    leveling = TerrainLeveling(spec.width, spec.height,
+                               grid_spacing(spec.max_north_feet, spec.height),
+                               grid_spacing(spec.max_east_feet, spec.width))
+    packed = _resolve_case_insensitive(spec.path.parent, ["TerrainLevelingData.bin"])
+    packed_error = None
+    if packed is not None:
+        try:
+            leveling.load_packed(packed)
+            logger.info("Loaded terrain leveling: %s", packed)
+            return leveling
+        except (OSError, TerrainLevelingError) as exc:
+            packed_error = exc
+            logger.warning("Terrain leveling cache: %s", exc)
+    try:
+        objects = resolve_data_directory_from_theater(base_dir, theater_name, "objectdir")
+        if objects is None:
+            objects = _resolve_case_insensitive(Path(base_dir), ["Data", "TerrData", "Objects"])
+        directory = _resolve_case_insensitive(objects, ["TerrainRelatedData"]) if objects else None
+        paths = [p for p in directory.iterdir()
+                 if p.is_file() and p.name.lower().startswith("tld") and p.suffix.lower() == ".tpb"] if directory else []
+        if paths:
+            leveling.load_polygons(paths)
+            logger.info("Loaded terrain leveling: %s (%d files)", directory, len(paths))
+            return leveling
+        if packed_error is not None:
+            raise TerrainLevelingError(str(packed_error))
+    except (OSError, TerrainLevelingError) as exc:
+        logging.getLogger("ui_logger").warning("Terrain leveling: %s", exc)
+        raise HeightmapReadError(f"Terrain leveling: {exc}") from exc
+    return None
 
 
 def _resolve_heightmap_spec(

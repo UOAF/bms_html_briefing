@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Event, Lock, Thread
@@ -428,14 +429,21 @@ def _pdf_worker_command(
 
 def _launch_pdf_worker(command: list[str]) -> PdfWorkerProcess:
     creation_flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-    process = subprocess.Popen(
-        command,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        close_fds=True,
-        creationflags=creation_flags,
-    )
+    with ExitStack() as stack:
+        stderr = subprocess.DEVNULL
+        for handler in logging.getLogger().handlers:
+            if isinstance(handler, logging.FileHandler) and getattr(handler, "_html_brief_debug_file", False):
+                stderr = stack.enter_context(open(handler.baseFilename, "ab", buffering=0))
+                command = [*command, "--debug-log", handler.baseFilename]
+                break
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=stderr,
+            close_fds=True,
+            creationflags=creation_flags,
+        )
     return PdfWorkerProcess(process)
 
 

@@ -109,6 +109,8 @@ Starting with version 0.5 there is an option to add a map to the kneeboards. Thi
 
 The map can be dragged with the mouse and zoomed with the mouse wheel. Double-click sets the bullseye. Loading the save file saves bullseye automatically.
 
+In v1.4, the very nice map drawing tools were adapted from the [BMS Cards](https://github.com/Evilangel19/BMS-Cards/) project.
+
 The map has two modes: local and web. Web mode uses Esri satellite imagery layer and is available for BMS 4.38 and newer; earlier versions automatically use local tiles because their terrain coordinates differ. Local mode converts a map file specified in the theater .ini file. Coordinate and elevation calculations are based on
 [falcon-bms-tacview-converter](https://github.com/oakdesign/falcon-bms-tacview-converter/).
 
